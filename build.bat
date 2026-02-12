@@ -3,7 +3,7 @@ chcp 65001 >nul
 setlocal enabledelayedexpansion
 
 echo ============================================
-echo smart_ptr Build Script
+echo smart_ptr Build Script (MSVC)
 echo ============================================
 
 :: Setup VS2019 environment
@@ -15,7 +15,7 @@ if errorlevel 1 (
 
 echo.
 echo Compiling demo.cpp (C++98 standard)...
-cl -nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE -Fodemo.obj -Fedemo.exe demo.cpp
+cl -nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE demo.cpp
 if errorlevel 1 (
     echo Error: demo.cpp compilation failed
     exit /b 1
@@ -24,7 +24,7 @@ echo demo.exe compiled successfully
 
 echo.
 echo Compiling test_smart_ptr.cpp (C++11 standard, for catch2)...
-cl -nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE -Fotest_smart_ptr.obj -Fetest_smart_ptr.exe test_smart_ptr.cpp
+cl -nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE test_smart_ptr.cpp
 if errorlevel 1 (
     echo Error: test_smart_ptr.cpp compilation failed
     exit /b 1
@@ -33,7 +33,7 @@ echo test_smart_ptr.exe compiled successfully
 
 echo.
 echo Compiling test_thread_safety.cpp (multi-threaded stress test)...
-cl -nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE -Fotest_thread_safety.obj -Fetest_thread_safety.exe test_thread_safety.cpp
+cl -nologo -W4 -EHsc test_thread_safety.cpp
 if errorlevel 1 (
     echo Error: test_thread_safety.cpp compilation failed
     exit /b 1
