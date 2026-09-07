@@ -11,7 +11,7 @@ REM
 REM  Test set by tier:
 REM    cpp98 (VS2005/2008/2010) -> demo + comprehensive + dispose
 REM                                (these compilers take the real C++98
-REM                                code path; move/cast tests stub out)
+REM                                code path; only the move tests stub out)
 REM    full  (VS2012+, Clang, GCC) -> demo + comprehensive +
 REM                                   comprehensive_mt + race + com +
 REM                                   dispose semantics
@@ -139,7 +139,8 @@ REM ============================================================
 set "GCC=!EXE!"
 set "GBASE=-std=c++11 -Wall -O2"
 set "DEMOBASE=-Wall -O2"
-REM gcc4 tier (old MinGW, no <thread>): demo + comprehensive only.
+REM gcc4 tier (old MinGW, no <thread>): demo + comprehensive +
+REM dispose + the C++98-mode compile (no <thread>-dependent suites).
 call :gnu_test demo    "..\demo.cpp"                        "demo_!LABEL!.exe"    "!DEMOBASE!"
 call :gnu_test comp    "..\tests\test_comprehensive.cpp"    "comp_!LABEL!.exe"    "!GBASE!"
 call :gnu_test dispose "..\tests\test_dispose_semantics.cpp" "dispose_!LABEL!.exe" "!GBASE!"
@@ -171,7 +172,7 @@ if errorlevel 1 (
     goto :eof
 )
 "%CD%\%~3" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAIL] !LABEL! / %~1 ^(*run*^)
     set /a FAIL+=1
     goto :eof
@@ -194,7 +195,7 @@ if errorlevel 1 (
     goto :eof
 )
 "%CD%\%~3" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAIL] !LABEL! / %~1 ^(*run*^)
     set /a FAIL+=1
     goto :eof

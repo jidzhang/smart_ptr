@@ -191,7 +191,7 @@ int test_weak_ptr_comparison_thread_safety()
 }
 
 // Disposal must always happen as the originally constructed type, no
-// matter which static type the releasing shared_ptr has — the control
+// matter which static type the releasing shared_ptr has - the control
 // block captures the deleter at construction (same guarantee as
 // std::shared_ptr). No virtual destructor is involved here on purpose:
 // these hierarchies are non-polymorphic.
@@ -237,6 +237,47 @@ int test_dispose_order_independence()
     return g_noVdtorDtors == 1;
 }
 
+int test_pointer_cast()
+{
+    // Same-type casts exercise the control block sharing path.
+    shared_ptr<int> sp(new int(42));
+    shared_ptr<int> sp2 = static_pointer_cast<int>(sp);
+    if (sp2.get() != sp.get()) return 0;
+    if (sp.use_count() != 2) return 0;
+
+    shared_ptr<int> sp3 = const_pointer_cast<int>(sp);
+    if (sp3.get() != sp.get()) return 0;
+    if (sp.use_count() != 3) return 0;
+    return 1;
+}
+
+int test_pointer_cast_cross_type()
+{
+    // Cross-type casts share the source's control block; the deleter is
+    // type-erased there and always destroys the original constructed type.
+    shared_ptr<Derived> d(new Derived());
+    shared_ptr<Base> b1 = static_pointer_cast<Base>(d);
+    if (b1.get() != d.get()) return 0;
+    if (b1->v != 7) return 0;
+    if (d.use_count() != 2) return 0;
+
+    shared_ptr<Base> b2 = dynamic_pointer_cast<Base>(d);
+    if (b2.get() != d.get()) return 0;
+    if (d.use_count() != 3) return 0;
+
+    // dynamic_pointer_cast back down: non-Derived fails -> empty
+    shared_ptr<Base> base(new Base());
+    shared_ptr<Derived> miss = dynamic_pointer_cast<Derived>(base);
+    if (miss.get() != 0) return 0;
+
+    shared_ptr<Base> b3 = reinterpret_pointer_cast<Base>(d);
+    if (b3.get() != d.get()) return 0;
+    if (d.use_count() != 4) return 0;
+    return 1;
+}
+
+// The cast tests above use no C++11 features and run in C++98 mode too;
+// only the move tests below need a C++11 branch.
 #if __cplusplus >= 201103L || _MSC_VER >= 1900
 int test_shared_ptr_move()
 {
@@ -291,53 +332,12 @@ int test_shared_ptr_cross_type_move()
     if (d2.get() != 0) return 0;
     return 1;
 }
-
-int test_pointer_cast()
-{
-    // Same-type casts exercise the control block sharing path.
-    shared_ptr<int> sp(new int(42));
-    shared_ptr<int> sp2 = static_pointer_cast<int>(sp);
-    if (sp2.get() != sp.get()) return 0;
-    if (sp.use_count() != 2) return 0;
-
-    shared_ptr<int> sp3 = const_pointer_cast<int>(sp);
-    if (sp3.get() != sp.get()) return 0;
-    if (sp.use_count() != 3) return 0;
-    return 1;
-}
-
-int test_pointer_cast_cross_type()
-{
-    // Cross-type casts share the source's control block; the deleter is
-    // type-erased there and always destroys the original constructed type.
-    shared_ptr<Derived> d(new Derived());
-    shared_ptr<Base> b1 = static_pointer_cast<Base>(d);
-    if (b1.get() != d.get()) return 0;
-    if (b1->v != 7) return 0;
-    if (d.use_count() != 2) return 0;
-
-    shared_ptr<Base> b2 = dynamic_pointer_cast<Base>(d);
-    if (b2.get() != d.get()) return 0;
-    if (d.use_count() != 3) return 0;
-
-    // dynamic_pointer_cast back down: non-Derived fails -> empty
-    shared_ptr<Base> base(new Base());
-    shared_ptr<Derived> miss = dynamic_pointer_cast<Derived>(base);
-    if (miss.get() != 0) return 0;
-
-    shared_ptr<Base> b3 = reinterpret_pointer_cast<Base>(d);
-    if (b3.get() != d.get()) return 0;
-    if (d.use_count() != 4) return 0;
-    return 1;
-}
 #else
 // Dummy functions for C++98 (move semantics not supported)
 int test_shared_ptr_move() { return 1; }
 int test_unique_ptr_move() { return 1; }
 int test_weak_ptr_move() { return 1; }
 int test_shared_ptr_cross_type_move() { return 1; }
-int test_pointer_cast() { return 1; }
-int test_pointer_cast_cross_type() { return 1; }
 #endif
 
 int main()

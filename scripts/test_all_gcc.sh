@@ -18,13 +18,18 @@ T_MT=41
 T_COM=5
 T_RACE=5
 T_TS=8
-T_DISPOSE=4
+T_DISPOSE=7
 T_CXX98=17
 
 # Print the captured compiler output indented, so failures show the real cause
 show_err() {
     sed 's/^/    /' "$ERRTMP" 2> /dev/null
 }
+
+# Remove stale artifacts; a binary still running (or held by an antivirus
+# scan) cannot be overwritten and would make the matching compile step
+# fail spuriously -- same hardening test_all.bat applies.
+rm -f test_*.exe *.obj *.o *.pdb *.ilk _err.tmp 2> /dev/null
 
 # Detect platform
 OS="$(uname -s)"
@@ -183,7 +188,8 @@ echo ""
 
 # MSVC VS2015+ always takes the C++11 code path (_MSC_VER >= 1900), even
 # under /std:c++03, so GCC is the only toolchain that exercises the real
-# C++98 branch here. Move/cast tests compile to stubs in this mode.
+# C++98 branch here. Only the move tests compile to stubs in this mode;
+# the cast tests run for real.
 echo "[7/7] C++98 mode check (GCC)..."
 g++ -std=c++98 -Wall -O2 -I../include -o test_comprehensive_cxx98.exe ../tests/test_comprehensive.cpp > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then

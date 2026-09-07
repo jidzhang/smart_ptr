@@ -5,6 +5,15 @@
 #ifndef __SMART_PTR_H__
 #define __SMART_PTR_H__
 
+// smart_ptr_mt.h defines the same class names with different
+// thread-safety semantics; the two must never be mixed in one TU. The
+// variant sentinel carries that rule without naming the sibling header,
+// so renaming either include guard cannot silently disable the check.
+#if defined(__SMART_PTR_VARIANT__)
+#error smart_ptr.h and smart_ptr_mt.h define the same types with different thread-safety semantics; include exactly one of them per translation unit
+#endif
+#define __SMART_PTR_VARIANT__ 1
+
 // C++11 feature detection
 #if __cplusplus >= 201103L || _MSC_VER >= 1900
 	#define SMART_PTR_NULLPTR nullptr
@@ -29,8 +38,12 @@ namespace smart_ptr
 		// Captures the original pointer and its constructed-type disposer
 		// (dispose_object_thunk) so destruction cannot depend on the
 		// static type of the pointer releasing the last strong reference.
+		// The weak count starts at 1: the strong side holds a sentinel weak
+		// reference for as long as the object lives, so a weak_ptr released
+		// from inside the object's own destructor can never free the counter
+		// while dispose_object() is still running.
 		ref_count(const void* managed, DisposeFn dispose)
-			: m_strong_ref_count(1), m_weak_ref_count(0),
+			: m_strong_ref_count(1), m_weak_ref_count(1),
 			  m_managed(managed), m_dispose(dispose)
 		{
 		}
@@ -75,20 +88,13 @@ namespace smart_ptr
 			return (get_ref_count() == 0);
 		}
 
-		int get_weak_ref_count() const
-		{
-			return m_weak_ref_count;
-		}
-
 		// destroy the managed object with the disposer captured at
-		// construction; the guard makes a second call a no-op
+		// construction; called exactly once, by the release that
+		// decrements the strong count to zero, before the counter
+		// itself can be deleted
 		void dispose_object(void)
 		{
-			if (m_dispose)
-			{
-				m_dispose(m_managed);
-				m_dispose = 0;
-			}
+			m_dispose(m_managed);
 		}
 
 	private:
@@ -102,7 +108,10 @@ namespace smart_ptr
 	// original constructed type Q through the deleter family mm (std/com/array).
 	// See the pointer-cast section below for the design rationale. Const is
 	// only ever added by view conversions, never by construction, so stripping
-	// it back to Q* is well-defined.
+	// it back to Q* is well-defined. Two requirements follow: Q's destructor
+	// must be public (the delete above is instantiated inside this thunk,
+	// which is not a friend of Q), and a custom mem_mgr must provide the
+	// nested rebind template below.
 	template <class Q, class mm>
 	void dispose_object_thunk(const void* p)
 	{
@@ -150,14 +159,17 @@ namespace smart_ptr
 
 		// As above, but the constructed type Q differs from the static
 		// type T (e.g. shared_ptr<Base> from new Derived): the disposer
-		// is captured for Q.
+		// is captured for Q. The pointer is stored through the implicit
+		// Q* -> T* conversion rather than static_cast, so ownership is
+		// only ever taken by an upcast: downcasts and void* are compile
+		// errors (std::shared_ptr requires Y* convertible to T* for the
+		// same reason), and a cross-base offset adjustment is applied.
 		template <class Q>
-		base_ptr(Q* p, typename ref_count::DisposeFn dispose) : m_counter(0), m_ptr(0)
+		base_ptr(Q* p, typename ref_count::DisposeFn dispose) : m_counter(0), m_ptr(p)
 		{
 			if (p)
 			{
 				init_owned(p, dispose);
-				m_ptr = static_cast<T*>(p);
 			}
 		}
 
@@ -236,8 +248,16 @@ namespace smart_ptr
 
 		void reset(T* p = 0)
 		{
-			base_ptr<T, is_strong, mem_mgr> ptr(p);
-			reset(ptr);
+			reset_impl(p, &dispose_object_thunk<T, mem_mgr>);
+		}
+
+		// reset through a base view must capture the disposer for the
+		// constructed type Q, exactly like the corresponding constructor -
+		// std::shared_ptr::reset(Y*) has the same template shape.
+		template <class Q>
+		void reset(Q* p)
+		{
+			reset_impl(p, &dispose_object_thunk<Q, mem_mgr>);
 		}
 
 		template <class Q, bool b, typename mem_mgr2>
@@ -260,8 +280,9 @@ namespace smart_ptr
 			return nRs;
 		}
 
-		// swap pointers (same-type only: a different mem_mgr would call the
-		// wrong deleter on destruction)
+		// swap pointers (same-type only: the parameter is the same
+		// instantiation; destruction is unaffected either way because the
+		// disposer travels with the control block)
 		void swap(base_ptr& rhs)
 		{
 			private_swap(m_counter, rhs.m_counter);
@@ -314,6 +335,30 @@ namespace smart_ptr
 			}
 		}
 
+		// reset() body shared by both public overloads. The fresh counter
+		// is built before release() so a throwing allocation leaves *this
+		// untouched, and it is attached directly (no temporary holder) so
+		// the newborn count never churns through an inc/dec pair - two
+		// interlocked round-trips in the MT header. The m_ptr store
+		// performs the same implicit Q* -> T* conversion as the
+		// constructor above, so downcasts and void* are rejected at
+		// compile time.
+		template <class Q>
+		void reset_impl(Q* p, typename ref_count::DisposeFn dispose)
+		{
+			if (is_strong && p != 0)
+			{
+				ref_count* fresh = new ref_count(p, dispose);
+				release();
+				m_counter = fresh;
+				m_ptr = p;
+			}
+			else
+			{
+				release();
+			}
+		}
+
 		template <typename TP1, typename TP2>
 		static void private_swap(TP1& obj1, TP2& obj2)
 		{
@@ -363,17 +408,23 @@ namespace smart_ptr
 					if (0 == counter->dec_ref())
 					{
 						// destroy through the control block so the object dies
-						// as its original constructed type, not as T
+						// as its original constructed type, not as T. The
+						// object's destructor may release weak_ptrs; the
+						// sentinel weak reference keeps the counter alive
+						// until we drop it below.
 						counter->dispose_object();
+						if (0 == counter->dec_weak_ref())
+						{
+							delete counter;
+						}
 					}
 				}
 				else
 				{
-					counter->dec_weak_ref();
-				}
-				if (0 == counter->get_ref_count() && 0 == counter->get_weak_ref_count())
-				{
-					delete counter;
+					if (0 == counter->dec_weak_ref())
+					{
+						delete counter;
+					}
 				}
 			}
 			m_ptr = 0;
@@ -406,7 +457,9 @@ namespace smart_ptr
 	public:
 		// rebind<U>::other yields std_mem_mgr<U>. Used by dispose_object_thunk
 		// to form the deleter for the original constructed type captured in
-		// the control block at construction time.
+		// the control block at construction time. Every owning construction
+		// odr-uses the thunk, so custom mem_mgr policies must provide this
+		// same nested rebind template.
 		template <typename U>
 		struct rebind
 		{
@@ -678,7 +731,7 @@ namespace smart_ptr
 	}
 
 	// ----------------------------------------------------------------
-	// pointer casts (STL style) — share ref_count to avoid double-free
+	// pointer casts (STL style) - share ref_count to avoid double-free
 	//
 	// All four casts share the source's control block, so the source and
 	// every cast result form one ownership group. The deleter is captured
@@ -686,7 +739,7 @@ namespace smart_ptr
 	// and always destroys the original object as its original constructed
 	// type, no matter which member of the group releases the last strong
 	// reference. Casting therefore imposes no virtual destructor
-	// requirement on any participating type — same semantics as
+	// requirement on any participating type - same semantics as
 	// std::shared_ptr.
 	// ----------------------------------------------------------------
 	template <class T, class Q, typename mem_mgr>

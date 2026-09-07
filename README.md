@@ -11,13 +11,14 @@ A concise and efficient C++98/03 smart pointer implementation providing `shared_
 > **How to choose?** See the [Version Selection Guide](#version-selection-guide) below.
 
 ### Source and Test Files
-- **test_comprehensive.cpp** - Unit tests for smart_ptr.h (13 tests, C++11)
-- **test_comprehensive_mt.cpp** - Unit tests for smart_ptr_mt.h (38 tests, C++11)
+- **test_comprehensive.cpp** - Unit tests for smart_ptr.h (17 tests, C++11)
+- **test_comprehensive_mt.cpp** - Unit tests for smart_ptr_mt.h (41 tests, C++11)
 - **demo.cpp** - Demo program (uses smart_ptr_mt.h, strict C++98)
 - **test_smart_ptr.cpp** - Full tests using catch2 framework (C++11, uses smart_ptr_mt.h)
 - **test_thread_safety.cpp** - Multi-threaded stress tests (C++11, uses smart_ptr_mt.h)
 - **test_race_condition.cpp** - Race condition focused tests (C++11, uses smart_ptr_mt.h)
 - **test_com.cpp** - COM pointer tests (Windows only)
+- **test_dispose_semantics.cpp** - type-erased deleter regression tests (7 tests, C++98)
 
 ### Build Scripts
 
@@ -47,13 +48,13 @@ Linux / macOS:
 **Unit Test Scripts:**
 ```
 Windows (MSVC):
-  scripts/test_smart_ptr_msvc.bat      - smart_ptr.h      (13 tests)
-  scripts/test_smart_ptr_mt_msvc.bat   - smart_ptr_mt.h   (38 tests)
+  scripts/test_smart_ptr_msvc.bat      - smart_ptr.h      (17 tests)
+  scripts/test_smart_ptr_mt_msvc.bat   - smart_ptr_mt.h   (41 tests)
   scripts/test_com_msvc.bat            - COM pointer tests (5 tests)
 
 Linux / macOS (GCC):
-  scripts/test_smart_ptr_gcc.sh        - smart_ptr.h      (13 tests)
-  scripts/test_smart_ptr_mt_gcc.sh     - smart_ptr_mt.h   (38 tests)
+  scripts/test_smart_ptr_gcc.sh        - smart_ptr.h      (17 tests)
+  scripts/test_smart_ptr_mt_gcc.sh     - smart_ptr_mt.h   (41 tests)
 ```
 
 **Utilities:**
@@ -68,7 +69,6 @@ Linux / macOS (GCC):
 |-----------|--------------------------------|-----------------------------------|
 | **Reference Count** | Plain `int`, `++`/`--` | `volatile` + atomic (`Interlocked` / `__sync`) |
 | **weak_ptr to shared_ptr upgrade** | Non-atomic (direct `inc_ref()`) | Atomic CAS (`try_inc_ref()`), prevents TOCTOU |
-| **Counter destruction** | `m_weak_ref_count = 0` | `m_weak_ref_count = 1` (extra weak ref fixes race) |
 | **Build dependency** | None | Windows SDK or GCC `__sync` builtins |
 | **Performance** | Optimal (no memory barrier) | Full memory barrier on every copy/destruct |
 | **Cross-thread sharing** | Not safe | Safe |
@@ -182,7 +182,7 @@ g++ -std=c++11 -Wall -O2 -Iinclude -o demo demo.cpp
 
 ## Test Coverage
 
-### test_comprehensive.cpp (smart_ptr.h, 13 tests)
+### test_comprehensive.cpp (smart_ptr.h, 17 tests)
 1. shared_ptr basic operations
 2. shared_ptr copy semantics
 3. weak_ptr expiration tracking
@@ -196,20 +196,25 @@ g++ -std=c++11 -Wall -O2 -Iinclude -o demo demo.cpp
 11. shared_ptr move semantics
 12. unique_ptr move semantics
 13. weak_ptr move semantics
+14. shared_ptr cross-type move
+15. pointer casts (same-type)
+16. pointer casts (cross-type)
+17. dispose as constructed type (no virtual dtor)
 
-### test_comprehensive_mt.cpp (smart_ptr_mt.h, 38 tests)
+### test_comprehensive_mt.cpp (smart_ptr_mt.h, 41 tests)
 1-7. Basic functions (shared_ptr, weak_ptr, unique_ptr basic operations)
 8-11. Comparison operators, operator!(), cross-type comparison, owner_before()
 12-14. make_shared, make_unique, nullptr comparison
 15-16. unique_ptr swap, weak_ptr swap
-17-20. weak_ptr extensions (default construct, copy assignment, reset, use_count)
-21-23. unique_ptr extensions (default construct, reset(new), unique())
-24-27. shared_ptr extensions (get(), dereference, construct from weak_ptr, unique())
-28-30. shared_array (basic operations, copy, swap)
-31-32. Weak reference assignment, pointer casts (static/dynamic/const)
-33-34. weak_ptr comparison operators, nullptr comparison
-35. weak_ptr comparison thread safety
-36-38. Move semantics (shared_ptr, unique_ptr, weak_ptr)
+17-21. weak_ptr extensions (default construct, copy assignment, assign from shared_ptr, reset, use_count)
+22-24. unique_ptr extensions (default construct, reset(new), unique())
+25-28. shared_ptr unique(), shared_array (basic operations, copy, swap)
+29-31. shared_ptr extensions (get(), dereference, construct from weak_ptr)
+32-33. pointer casts (same-type, cross-type)
+34-36. weak_ptr comparison operators, nullptr comparison, thread safety
+37-39. Move semantics (shared_ptr, unique_ptr, weak_ptr)
+40. shared_ptr cross-type move
+41. dispose as constructed type (no virtual dtor)
 
 ### test_smart_ptr.cpp (catch2 framework)
 - Full functional test coverage (39 test cases, 121 assertions)
@@ -283,16 +288,16 @@ unique_ptr.release();  // Release ownership, return raw pointer
 
 | Compiler | Version | smart_ptr.h | smart_ptr_mt.h | Test Status |
 |----------|---------|-------------|---------------|-------------|
-| MSVC   | VS2005+ | 13/13 pass | 38/38 pass | Windows full feature |
-| GCC    | 4.x+   | 13/13 pass | 38/38 pass | Linux/macOS full feature (COM skipped) |
+| MSVC   | VS2005+ | 17/17 pass | 41/41 pass | Windows full feature |
+| GCC    | 4.x+   | 17/17 pass | 41/41 pass | Linux/macOS full feature (COM skipped) |
 | Clang  | 3.x+   | Compatible | Compatible | Same as GCC |
 
 ### Platform Differences
 
 | Feature | Windows | Linux / macOS |
 |---------|---------|---------------|
-| `smart_ptr.h` single-threaded tests | 13/13 | 13/13 |
-| `smart_ptr_mt.h` multi-threaded tests | 38/38 | 38/38 |
+| `smart_ptr.h` single-threaded tests | 17/17 | 17/17 |
+| `smart_ptr_mt.h` multi-threaded tests | 41/41 | 41/41 |
 | Race condition stress tests | 5/5 | 5/5 |
 | catch2 full tests | 39/39 | 39/39 |
 | COM pointer tests (`test_com.cpp`) | 5/5 | Skipped (`windows.h` unavailable) |

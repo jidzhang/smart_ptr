@@ -712,7 +712,6 @@ int test_shared_ptr_cross_type_move()
 int test_shared_ptr_move() { return 1; }
 int test_unique_ptr_move() { return 1; }
 int test_weak_ptr_move() { return 1; }
-int test_pointer_cast_cross_type() { return 1; }
 int test_shared_ptr_cross_type_move() { return 1; }
 #endif
 

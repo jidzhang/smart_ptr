@@ -11,13 +11,14 @@
 > **如何选择？** 见下方 [版本选择指南](#版本选择指南)。
 
 ### 源代码和测试文件
-- **test_comprehensive.cpp** - smart_ptr.h 单元测试（13 个测试，C++11）
-- **test_comprehensive_mt.cpp** - smart_ptr_mt.h 单元测试（38 个测试，C++11）
+- **test_comprehensive.cpp** - smart_ptr.h 单元测试（17 个测试，C++11）
+- **test_comprehensive_mt.cpp** - smart_ptr_mt.h 单元测试（41 个测试，C++11）
 - **demo.cpp** - 演示程序（使用 smart_ptr_mt.h，严格 C++98）
 - **test_smart_ptr.cpp** - catch2 框架完整测试（C++11，使用 smart_ptr_mt.h）
 - **test_thread_safety.cpp** - 多线程压力测试（C++11，使用 smart_ptr_mt.h）
 - **test_race_condition.cpp** - 竞态条件专项测试（C++11，使用 smart_ptr_mt.h）
 - **test_com.cpp** - COM 指针测试（Windows 专属）
+- **test_dispose_semantics.cpp** - 类型擦除 deleter 回归测试（7 个测试，C++98）
 
 ### 编译脚本
 
@@ -47,13 +48,13 @@ Linux / macOS:
 **单元测试脚本：**
 ```
 Windows (MSVC):
-  scripts/test_smart_ptr_msvc.bat      - smart_ptr.h      (13 个测试)
-  scripts/test_smart_ptr_mt_msvc.bat   - smart_ptr_mt.h   (38 个测试)
+  scripts/test_smart_ptr_msvc.bat      - smart_ptr.h      (17 个测试)
+  scripts/test_smart_ptr_mt_msvc.bat   - smart_ptr_mt.h   (41 个测试)
   scripts/test_com_msvc.bat            - COM 指针测试    (5 个测试)
 
 Linux / macOS (GCC):
-  scripts/test_smart_ptr_gcc.sh        - smart_ptr.h      (13 个测试)
-  scripts/test_smart_ptr_mt_gcc.sh     - smart_ptr_mt.h   (38 个测试)
+  scripts/test_smart_ptr_gcc.sh        - smart_ptr.h      (17 个测试)
+  scripts/test_smart_ptr_mt_gcc.sh     - smart_ptr_mt.h   (41 个测试)
 ```
 
 **工具：**
@@ -68,7 +69,6 @@ Linux / macOS (GCC):
 |------|------------------------|---------------------------|
 | **引用计数** | 普通 `int`，`++`/`--` | `volatile` + 原子操作（`Interlocked` / `__sync`） |
 | **weak_ptr 转 shared_ptr** | 非原子（直接 `inc_ref()`） | 原子 CAS（`try_inc_ref()`），防止 TOCTOU |
-| **counter 释放** | `m_weak_ref_count = 0` | `m_weak_ref_count = 1`（extra weak ref 修复竞态） |
 | **编译依赖** | 无平台依赖 | 依赖 Windows SDK 或 GCC `__sync` 内置 |
 | **性能** | 最优（无内存屏障） | 每次拷贝/析构都有全内存屏障开销 |
 | **跨线程共享** | 不安全 | 安全 |
@@ -182,7 +182,7 @@ g++ -std=c++11 -Wall -O2 -Iinclude -o demo demo.cpp
 
 ## 测试覆盖
 
-### test_comprehensive.cpp（smart_ptr.h，13 个测试）
+### test_comprehensive.cpp（smart_ptr.h，17 个测试）
 1. shared_ptr 基本操作
 2. shared_ptr 拷贝语义
 3. weak_ptr 过期跟踪
@@ -196,20 +196,25 @@ g++ -std=c++11 -Wall -O2 -Iinclude -o demo demo.cpp
 11. shared_ptr 移动语义
 12. unique_ptr 移动语义
 13. weak_ptr 移动语义
+14. shared_ptr 跨类型移动
+15. 指针转换（同类型）
+16. 指针转换（跨类型）
+17. 按构造类型销毁（无虚析构函数）
 
-### test_comprehensive_mt.cpp（smart_ptr_mt.h，38 个测试）
+### test_comprehensive_mt.cpp（smart_ptr_mt.h，41 个测试）
 1-7. 基础功能（shared_ptr、weak_ptr、unique_ptr 基本操作）
 8-11. 比较运算符、operator!()、跨类型比较、owner_before()
 12-14. make_shared、make_unique、nullptr 比较
 15-16. unique_ptr swap、weak_ptr swap
-17-20. weak_ptr 扩展（默认构造、拷贝赋值、reset、use_count）
-21-23. unique_ptr 扩展（默认构造、reset(new)、unique()）
-24-27. shared_ptr 扩展（get()、解引用、从 weak_ptr 构造、unique()）
-28-30. shared_array（基本操作、拷贝、swap）
-31-32. 弱引用赋值、指针转换（static/dynamic/const）
-33-34. weak_ptr 比较运算符、nullptr 比较
-35. weak_ptr 比较线程安全
-36-38. 移动语义（shared_ptr、unique_ptr、weak_ptr）
+17-21. weak_ptr 扩展（默认构造、拷贝赋值、从 shared_ptr 赋值、reset、use_count）
+22-24. unique_ptr 扩展（默认构造、reset(new)、unique()）
+25-28. shared_ptr unique()、shared_array（基本操作、拷贝、swap）
+29-31. shared_ptr 扩展（get()、解引用、从 weak_ptr 构造）
+32-33. 指针转换（同类型、跨类型）
+34-36. weak_ptr 比较运算符、nullptr 比较、线程安全
+37-39. 移动语义（shared_ptr、unique_ptr、weak_ptr）
+40. shared_ptr 跨类型移动
+41. 按构造类型销毁（无虚析构函数）
 
 ### test_smart_ptr.cpp（catch2 框架）
 - 完整的功能测试覆盖（39 个测试用例，121 个断言）
@@ -283,16 +288,16 @@ unique_ptr.release();  // 释放所有权，返回原始指针
 
 | 编译器 | 版本 | smart_ptr.h | smart_ptr_mt.h | 测试状态 |
 |--------|------|-------------|---------------|----------|
-| MSVC   | VS2005+ | 13/13 通过 | 38/38 通过 | Windows 全功能 |
-| GCC    | 4.x+   | 13/13 通过 | 38/38 通过 | Linux/macOS 全功能（COM 测试跳过） |
+| MSVC   | VS2005+ | 17/17 通过 | 41/41 通过 | Windows 全功能 |
+| GCC    | 4.x+   | 17/17 通过 | 41/41 通过 | Linux/macOS 全功能（COM 测试跳过） |
 | Clang  | 3.x+   | 兼容 | 兼容 | 与 GCC 相同 |
 
 ### 平台差异说明
 
 | 功能 | Windows | Linux / macOS |
 |------|---------|---------------|
-| `smart_ptr.h` 单线程测试 | 13/13 | 13/13 |
-| `smart_ptr_mt.h` 多线程测试 | 38/38 | 38/38 |
+| `smart_ptr.h` 单线程测试 | 17/17 | 17/17 |
+| `smart_ptr_mt.h` 多线程测试 | 41/41 | 41/41 |
 | 竞态条件压力测试 | 5/5 | 5/5 |
 | catch2 完整测试 | 39/39 | 39/39 |
 | COM 指针测试（`test_com.cpp`） | 5/5 | 跳过（`windows.h` 不可用） |

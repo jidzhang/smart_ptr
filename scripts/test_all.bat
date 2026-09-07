@@ -34,7 +34,7 @@ set /a T_COM=5
 set /a T_RACE=5
 set /a T_TS=8
 set /a T_CATCH=39
-set /a T_DISPOSE=4
+set /a T_DISPOSE=7
 set /a T_CXX98=17
 
 :: --------------------------------------------
@@ -51,7 +51,7 @@ if errorlevel 1 (
     set /a FAIL+=1
 ) else (
     "%CD%\test_comprehensive_msvc.exe" >nul 2>&1
-    if errorlevel 1 (
+    if not "!errorlevel!"=="0" (
         echo   [FAILED] Tests failed
         set /a FAIL+=1
     ) else (
@@ -68,7 +68,7 @@ if errorlevel 1 (
     set /a FAIL+=1
 ) else (
     "%CD%\test_comprehensive_mt_msvc.exe" >nul 2>&1
-    if errorlevel 1 (
+    if not "!errorlevel!"=="0" (
         echo   [FAILED] Tests failed
         set /a FAIL+=1
     ) else (
@@ -85,7 +85,7 @@ if errorlevel 1 (
     set /a FAIL+=1
 ) else (
     "%CD%\test_com.exe" >nul 2>&1
-    if errorlevel 1 (
+    if not "!errorlevel!"=="0" (
         echo   [FAILED] Tests failed
         set /a FAIL+=1
     ) else (
@@ -109,7 +109,7 @@ if errorlevel 1 (
     set /a FAIL+=1
 ) else (
     "%CD%\test_comprehensive_gcc.exe" >nul 2>&1
-    if errorlevel 1 (
+    if not "!errorlevel!"=="0" (
         echo   [FAILED] Tests failed
         set /a FAIL+=1
     ) else (
@@ -126,7 +126,7 @@ if errorlevel 1 (
     set /a FAIL+=1
 ) else (
     "%CD%\test_comprehensive_mt_gcc.exe" >nul 2>&1
-    if errorlevel 1 (
+    if not "!errorlevel!"=="0" (
         echo   [FAILED] Tests failed
         set /a FAIL+=1
     ) else (
@@ -154,7 +154,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_race_msvc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] MSVC race test failed
     set /a FAIL+=1
     goto :race_done
@@ -170,7 +170,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_race_gcc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] GCC race test failed
     set /a FAIL+=1
     goto :race_done
@@ -205,7 +205,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_thread_safety_msvc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] MSVC thread safety test failed
     set /a FAIL+=1
     goto :ts_done
@@ -221,7 +221,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_thread_safety_gcc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] GCC thread safety test failed
     set /a FAIL+=1
     goto :ts_done
@@ -256,7 +256,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_smart_ptr_msvc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] MSVC unit test failed
     set /a FAIL+=1
     goto :ut_done
@@ -272,7 +272,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_smart_ptr_gcc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] GCC unit test failed
     set /a FAIL+=1
     goto :ut_done
@@ -307,7 +307,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_dispose_semantics_msvc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] MSVC dispose test failed
     set /a FAIL+=1
     goto :ds_done
@@ -326,7 +326,7 @@ if errorlevel 1 (
 )
 
 "%CD%\test_dispose_semantics_gcc.exe" >nul 2>&1
-if errorlevel 1 (
+if not "!errorlevel!"=="0" (
     echo   [FAILED] GCC dispose test failed
     set /a FAIL+=1
     goto :ds_done
@@ -352,7 +352,7 @@ echo.
 echo [10/10] C++98 mode check (GCC)...
 REM MSVC VS2015+ always takes the C++11 code path (_MSC_VER at least 1900),
 REM even under /std:c++03, so only GCC can exercise the real C++98 branch.
-REM Move/cast tests compile to stubs in this mode; everything else runs.
+REM Only the move tests compile to stubs in this mode; the cast tests run for real.
 g++ -std=c++98 -Wall -O2 -o test_comprehensive_cxx98.exe ../tests/test_comprehensive.cpp -I../include >nul 2>_err.tmp
 if errorlevel 1 (
     echo   [FAILED] Compile error
@@ -360,7 +360,7 @@ if errorlevel 1 (
     set /a FAIL+=1
 ) else (
     "%CD%\test_comprehensive_cxx98.exe" >nul 2>&1
-    if errorlevel 1 (
+    if not "!errorlevel!"=="0" (
         echo   [FAILED] Tests failed
         set /a FAIL+=1
     ) else (
