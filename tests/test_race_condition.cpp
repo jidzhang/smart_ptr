@@ -32,14 +32,19 @@ struct TrackObj {
     }
 };
 
-// Spin-barrier: all threads must arrive before any proceeds
+// Spin-barrier: all threads must arrive before any proceeds.
+// yield() in the spin loop keeps progress alive when the CPU is
+// oversubscribed; a pure busy-spin made the whole run stall and look
+// like a hang under load.
 struct SpinBarrier {
     std::atomic<int> count;
     int target;
     explicit SpinBarrier(int n) : count(0), target(n) {}
     void wait() {
         count.fetch_add(1, std::memory_order_acq_rel);
-        while (count.load(std::memory_order_acquire) < target) {}
+        while (count.load(std::memory_order_acquire) < target) {
+            std::this_thread::yield();
+        }
     }
 };
 
@@ -211,6 +216,7 @@ int main() {
         } else {
             printf("  FAIL\n");
         }
+        fflush(stdout);
     }
 
     printf("\n============================================\n");

@@ -193,8 +193,15 @@ namespace smart_ptr
 		template <class Q, bool b, typename mem_mgr2>
 		base_ptr(base_ptr<Q, b, mem_mgr2>&& rhs) SMART_PTR_NOEXCEPT : m_counter(0), m_ptr(0)
 		{
+			// Stealing the counter is only sound between bases of the same
+			// reference kind: a strong base would later dec_ref a count it
+			// never inc_ref'd, a weak base would drop a strong ref for good.
+			// The copy path converts the kind in acquire(); a move must
+			// refuse it at compile time.
+			typedef char same_kind[(b == is_strong) ? 1 : -1];
+			(void)sizeof(same_kind);
 			m_counter = rhs.m_counter;
-			m_ptr = static_cast<T*>(rhs.m_ptr);
+			m_ptr = rhs.m_ptr;
 			rhs.m_counter = 0;
 			rhs.m_ptr = 0;
 		}
@@ -308,11 +315,14 @@ namespace smart_ptr
 		template <class Q, bool b, typename mem_mgr2>
 		base_ptr& operator=(base_ptr<Q, b, mem_mgr2>&& rhs) SMART_PTR_NOEXCEPT
 		{
+			// Same-kind restriction as the move constructor: see there.
+			typedef char same_kind[(b == is_strong) ? 1 : -1];
+			(void)sizeof(same_kind);
 			if ((void*)this != (void*)&rhs)
 			{
 				release();
 				m_counter = rhs.m_counter;
-				m_ptr = static_cast<T*>(rhs.m_ptr);
+				m_ptr = rhs.m_ptr;
 				rhs.m_counter = 0;
 				rhs.m_ptr = 0;
 			}
@@ -375,12 +385,12 @@ namespace smart_ptr
 				if (is_strong)
 				{
 					// strong: only acquire if managed object is still alive
-					if (rhs.m_counter->get_ref_count())
+					if (!rhs.m_counter->get_ref_count())
 					{
-						m_counter = rhs.m_counter;
-						m_counter->inc_ref();
-						m_ptr = static_cast<T*>(rhs.m_ptr);
+						return;
 					}
+					m_counter = rhs.m_counter;
+					m_counter->inc_ref();
 				}
 				else
 				{
@@ -388,8 +398,8 @@ namespace smart_ptr
 					// even if the managed object has been destroyed
 					m_counter = rhs.m_counter;
 					m_counter->inc_weak_ref();
-					m_ptr = static_cast<T*>(rhs.m_ptr);
 				}
+				m_ptr = rhs.m_ptr;
 			}
 		}
 
@@ -900,6 +910,22 @@ namespace smart_ptr
 		{
 			baseClass::operator=(rhs);
 			return *this;
+		}
+
+		// weak_ptr never owns: base_ptr's raw-pointer resets would silently
+		// drop their argument on the floor (base reset_impl ignores p when
+		// is_strong is false), so the two declarations below hide that whole
+		// base overload set and turn weak_ptr::reset(new T) into a compile
+		// error instead of a leak.
+		void reset()
+		{
+			baseClass::release();
+		}
+
+		template <class Q, bool b, typename mem_mgr2>
+		void reset(const base_ptr<Q, b, mem_mgr2>& rhs)
+		{
+			baseClass::reset(rhs);
 		}
 
 		// return true if resource no longer exists
