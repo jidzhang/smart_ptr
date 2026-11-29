@@ -13,6 +13,10 @@ smart_ptr 测试文件结构说明
 3. scripts\test_matrix.bat       多编译器矩阵，机器上装了什么就测什么
                                   VS2005~VS2022（x86/x64）、Clang-cl、GCC
 4. scripts\run_100_gcc.sh        把 test_all_gcc.sh 连跑 100 次
+5. scripts\test_arx_sdk.bat      对着本机的 ObjectARX SDK 做编译级探针（只编译，不链接不运行）
+                                  自动找 C:\ObjectARX<年份>（可用参数指定别的根目录），
+                                  按 SDK 年份选对应的 VS；缺工具链记为跳过
+                                  探针源码：tests\arx_sdk_probe.cpp
 
 四个脚本都从自身目录解析路径，在任意工作目录下调用均可。
 test_all.bat / test_matrix.bat 通过 _setup_msvc.bat 自动初始化 MSVC 环境，
