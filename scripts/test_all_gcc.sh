@@ -20,11 +20,29 @@ T_RACE=5
 T_TS=8
 T_DISPOSE=7
 T_CXX98=17
-T_WEAK=21
+T_WEAK=28
 
 # Print the captured compiler output indented, so failures show the real cause
 show_err() {
     sed 's/^/    /' "$ERRTMP" 2> /dev/null
+}
+
+# gcc_case SRC OUT STD DEFINE LABEL: build with g++ and run; RC is 0 on success.
+gcc_case() {
+    RC=1
+    g++ -std="$3" -Wall -O2 -I../include $4 -o "$2" "$1" > /dev/null 2> "$ERRTMP"
+    if [ $? -ne 0 ]; then
+        echo "  [FAILED] Compile error - $5"
+        show_err
+        return
+    fi
+    "$PWD/$2" > /dev/null 2>&1
+    if [ $? -ne 0 ]; then
+        echo "  [FAILED] Tests failed - $5"
+        return
+    fi
+    echo "  [PASS] $5"
+    RC=0
 }
 
 # Remove stale artifacts; a binary still running (or held by an antivirus
@@ -208,6 +226,18 @@ else
     fi
 fi
 
+# weak_ptr truthiness has its own C++03 branch (safe bool); cover it with
+# both headers in real C++98 mode. Counted inside suite 7.
+W98_FAIL=0
+for EXTRA in "" "-DSMART_PTR_TEST_MT=1"; do
+    gcc_case ../tests/test_weak_truth_cxx98.cpp test_weak_truth_gcc.exe c++98 "$EXTRA" \
+        "weak_ptr truth in C++98 mode $EXTRA"
+    W98_FAIL=$((W98_FAIL+RC))
+done
+if [ $W98_FAIL -ne 0 ]; then
+    FAIL=$((FAIL+1))
+fi
+
 # --------------------------------------------
 # Weak Semantics + Compile-Fail Checks
 # --------------------------------------------
@@ -218,19 +248,21 @@ echo ""
 # Every compile_fail case keeps its offending statement on line 11; the
 # compiler error must be anchored there, so an unrelated failure (bad
 # include, syntax error) cannot pass for the intended rejection.
-# cf_verdict NAME HEADER: PASS only when the last g++ failed and its output
-# mentions line 11 (the template error itself is reported inside the header,
-# with the case file's line 11 as "required from here").
+# cf_verdict NAME HEADER: PASS only when the last g++ failed AND its output
+# names the case file's line 11 (the template error itself is reported inside
+# the header, with the case file's line 11 as "required from here"). The exit
+# code is checked first, and the anchor is tied to the case file name, so a
+# successful compile or a diagnostic elsewhere can never pass.
 cf_verdict() {
-    if grep -q ":11:" "$ERRTMP" 2> /dev/null; then
+    if [ $CF_RC -eq 0 ]; then
+        echo "  [FAILED] GCC / $1 / $2 - still compiles"
+        CF_FAIL=$((CF_FAIL+1))
+    elif grep -q "cf_[a-z_]*\.cpp:11:" "$ERRTMP" 2> /dev/null; then
         echo "  [PASS] GCC / $1 / $2 - rejected"
         CF_PASS=$((CF_PASS+1))
-    elif [ $CF_RC -ne 0 ]; then
+    else
         echo "  [FAILED] GCC / $1 / $2 - rejected for the wrong reason:"
         show_err
-        CF_FAIL=$((CF_FAIL+1))
-    else
-        echo "  [FAILED] GCC / $1 / $2 - still compiles"
         CF_FAIL=$((CF_FAIL+1))
     fi
 }
@@ -246,21 +278,9 @@ for HEADER in smart_ptr.h smart_ptr_mt.h; do
     else
         EXTRA=""
     fi
-    g++ -std=c++11 -Wall -O2 -I../include $EXTRA -o test_weak_semantics_gcc.exe ../tests/test_weak_semantics.cpp > /dev/null 2> "$ERRTMP"
-    if [ $? -ne 0 ]; then
-        echo "  [FAILED] Compile error - GCC / test_weak_semantics / $HEADER"
-        show_err
-        WS_FAIL=$((WS_FAIL+1))
-    else
-        "$PWD/test_weak_semantics_gcc.exe" > /dev/null 2>&1
-        if [ $? -ne 0 ]; then
-            echo "  [FAILED] Tests failed - GCC / test_weak_semantics / $HEADER"
-            WS_FAIL=$((WS_FAIL+1))
-        else
-            echo "  [PASS] GCC / test_weak_semantics / $HEADER - $T_WEAK/$T_WEAK"
-        fi
-    fi
-    # The case list is the directory itself: adding a cf_*.cpp file needs no edit here.
+    gcc_case ../tests/test_weak_semantics.cpp test_weak_semantics_gcc.exe c++11 "$EXTRA" \
+        "GCC / test_weak_semantics / $HEADER - $T_WEAK/$T_WEAK"
+    WS_FAIL=$((WS_FAIL+RC))
     for SRC in ../tests/compile_fail/cf_*.cpp; do
         CASE=$(basename "$SRC" .cpp)
         g++ -std=c++11 -Wall -O2 -c -I../include $EXTRA -o _cf_gcc.o ../tests/compile_fail/$CASE.cpp > "$ERRTMP" 2>&1

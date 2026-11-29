@@ -8,7 +8,7 @@ echo Clean Build Artifacts
 set FILES_DELETED=0
 
 :: Clean scripts directory
-for %%f in (*.exe *.obj *.pdb *.ilk) do (
+for %%f in (*.exe *.obj *.o *.pdb *.ilk) do (
     if exist "%%f" (
         echo Deleting: %%f
         del /f /q "%%f"
@@ -18,7 +18,7 @@ for %%f in (*.exe *.obj *.pdb *.ilk) do (
 
 :: Clean root directory
 cd ..
-for %%f in (*.exe *.obj *.pdb *.ilk) do (
+for %%f in (*.exe *.obj *.o *.pdb *.ilk) do (
     if exist "%%f" (
         echo Deleting: %%f
         del /f /q "%%f"

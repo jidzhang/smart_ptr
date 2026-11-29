@@ -10,7 +10,7 @@ REM  binary is its own oracle (exits non-zero on failure).
 REM
 REM  Test set by tier:
 REM    cpp98 (VS2005/2008/2010) -> demo + comprehensive + comprehensive_mt
-REM                                + com + dispose (these compilers take the
+REM                                + com + dispose + weak truth C++98 (these compilers take the
 REM                                real C++98 code path; only the move tests
 REM                                stub out)
 REM    full  (VS2012+, Clang, GCC) -> demo + comprehensive +
@@ -119,6 +119,8 @@ if "!TIER!"=="cpp98" (
     call :msvc_test dispose "..\tests\test_dispose_semantics.cpp" "dispose_!LABEL!.exe" "!BASE!"
     call :msvc_test comp_mt "..\tests\test_comprehensive_mt.cpp" "comp_mt_!LABEL!.exe" "!BASE!"
     call :msvc_test com     "..\tests\test_com.cpp"              "com_!LABEL!.exe"     "!BASE! -DUNICODE -D_UNICODE"
+    call :msvc_test weak98_st "..\tests\test_weak_truth_cxx98.cpp" "weak98_st_!LABEL!.exe" "!BASE!"
+    call :msvc_test weak98_mt "..\tests\test_weak_truth_cxx98.cpp" "weak98_mt_!LABEL!.exe" "!BASE! -DSMART_PTR_TEST_MT=1"
 ) else (
     set "BASE=-nologo -W4 -EHsc -utf-8 -O2"
     set "COMFLAGS=-nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE"

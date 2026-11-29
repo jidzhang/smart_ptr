@@ -1,6 +1,7 @@
 # Build artifacts (Windows / MSVC)
 *.exe
 *.obj
+*.o
 *.pdb
 *.ilk
 

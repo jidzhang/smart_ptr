@@ -36,7 +36,7 @@ set /a T_TS=8
 set /a T_CATCH=39
 set /a T_DISPOSE=7
 set /a T_CXX98=17
-set /a T_WEAK=21
+set /a T_WEAK=28
 
 :: --------------------------------------------
 :: MSVC Tests
@@ -369,6 +369,14 @@ if errorlevel 1 (
         set /a PASS+=1
     )
 )
+REM weak_ptr truthiness has its own C++03 branch (safe bool); cover it with
+REM both headers in real C++98 mode. Counted inside suite 10.
+set /a W98_FAIL=0
+for %%H in ("" "-DSMART_PTR_TEST_MT=1") do (
+    call :gxx_case ../tests/test_weak_truth_cxx98.cpp test_weak_truth_gcc.exe c++98 "%%~H" "weak_ptr truth in C++98 mode %%~H"
+    set /a W98_FAIL+=GXX_RC
+)
+if not "!W98_FAIL!"=="0" set /a FAIL+=1
 
 :: --------------------------------------------
 :: Weak Semantics + Compile-Fail Checks (MSVC + GCC)
@@ -379,10 +387,11 @@ echo.
 
 echo [11/11] weak semantics + compile-fail checks (MSVC + GCC)...
 REM Every compile_fail case keeps its offending statement on line 11; the
-REM compiler error must be anchored there, so an unrelated failure (bad
-REM include, syntax error) cannot pass for the intended rejection.
-set "CF_MSVC_ANCHOR=(11):"
-set "CF_GCC_ANCHOR=:11:"
+REM compiler error must be anchored at line 11 OF THE CASE FILE, so an
+REM unrelated failure (bad include, syntax error, a diagnostic on line 11 of
+REM some other file) cannot pass for the intended rejection.
+set "CF_MSVC_ANCHOR=cf_[a-z_]*\.cpp(11):"
+set "CF_GCC_ANCHOR=cf_[a-z_]*\.cpp:11:"
 set /a WS_FAIL=0
 
 call :ws_build "" smart_ptr.h
@@ -398,7 +407,7 @@ for %%F in (..\tests\compile_fail\cf_*.cpp) do (
     call :cf_build %%~nF "" smart_ptr.h
     call :cf_build %%~nF "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
 )
-del _cf.tmp 2>nul
+del _cf.tmp _cf_msvc.obj _cf_gcc.o 2>nul
 set /a CF_ALL=T_CF*4
 
 if not !WS_FAIL! equ 0 goto :ws_failed
@@ -444,6 +453,27 @@ if !FAIL! equ 0 (
 )
 
 REM ============================================================
+REM  gxx_case subroutine -- args: SOURCE OUT_NAME STD DEFINE LABEL
+REM  Builds SOURCE with GCC and runs it; sets GXX_RC (0 = pass).
+REM ============================================================
+:gxx_case
+set "GXX_RC=1"
+g++ -std=%~3 -Wall -O2 -I../include %~4 -o "%~2" "%~1" >nul 2>_err.tmp
+if errorlevel 1 (
+    echo   [FAILED] Compile error - %~5
+    type _err.tmp 2>nul
+    exit /b 0
+)
+"%CD%\%~2" >nul 2>&1
+if errorlevel 1 (
+    echo   [FAILED] Tests failed - %~5
+    exit /b 0
+)
+echo   [PASS] %~5
+set "GXX_RC=0"
+exit /b 0
+
+REM ============================================================
 REM  ws_build subroutine -- args: EXTRA_DEFINE HEADER
 REM  Builds and runs test_weak_semantics with MSVC and GCC for one
 REM  header; a failure is counted once per compiler.
@@ -451,39 +481,24 @@ REM ============================================================
 :ws_build
 set "WS_EXTRA=%~1"
 cl -nologo -W4 -EHsc -utf-8 -O2 %WS_EXTRA% ..\tests\test_weak_semantics.cpp -I..\include -Fetest_weak_semantics_msvc.exe >nul 2>_err.tmp
-if errorlevel 1 goto :ws_msvc_compile
-"%CD%\test_weak_semantics_msvc.exe" >nul 2>&1
-if errorlevel 1 goto :ws_msvc_run
-echo   [PASS] MSVC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!
-goto :ws_gcc
-
-:ws_msvc_compile
-echo   [FAILED] Compile error - MSVC / test_weak_semantics / %~2
-type _err.tmp 2>nul
-set /a WS_FAIL+=1
-goto :ws_gcc
-
-:ws_msvc_run
-echo   [FAILED] Tests failed - MSVC / test_weak_semantics / %~2
-set /a WS_FAIL+=1
-
-:ws_gcc
-g++ -std=c++11 -Wall -O2 -I../include %WS_EXTRA% -o test_weak_semantics_gcc.exe ../tests/test_weak_semantics.cpp >nul 2>_err.tmp
 if errorlevel 1 (
-    echo   [FAILED] Compile error - GCC / test_weak_semantics / %~2
+    echo   [FAILED] Compile error - MSVC / test_weak_semantics / %~2
     type _err.tmp 2>nul
     set /a WS_FAIL+=1
-    exit /b 0
+    goto :ws_gcc
 )
-"%CD%\test_weak_semantics_gcc.exe" >nul 2>&1
+"%CD%\test_weak_semantics_msvc.exe" >nul 2>&1
 if errorlevel 1 (
-    echo   [FAILED] Tests failed - GCC / test_weak_semantics / %~2
+    echo   [FAILED] Tests failed - MSVC / test_weak_semantics / %~2
     set /a WS_FAIL+=1
-    exit /b 0
+    goto :ws_gcc
 )
-echo   [PASS] GCC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!
-exit /b 0
+echo   [PASS] MSVC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!
 
+:ws_gcc
+call :gxx_case ../tests/test_weak_semantics.cpp test_weak_semantics_gcc.exe c++11 "%WS_EXTRA%" "GCC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!"
+set /a WS_FAIL+=GXX_RC
+exit /b 0
 
 REM ============================================================
 REM  cf_build subroutine -- args: CASE EXTRA_DEFINE HEADER
@@ -504,7 +519,7 @@ REM  anchored line; anything else is reported with its real output.
 REM ============================================================
 :cf_verdict
 if "%~1"=="0" goto :cf_compiles
-findstr /c:"%~5" _cf.tmp >nul 2>&1
+findstr /r /c:"%~5" _cf.tmp >nul 2>&1
 if errorlevel 1 goto :cf_wrong
 echo   [PASS] %~2 / %~3 / %~4 - rejected
 set /a CF_PASS+=1

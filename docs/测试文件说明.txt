@@ -6,12 +6,14 @@ smart_ptr 测试文件结构说明
 【一键入口】
 
 1. scripts\test_all.bat          Windows，MSVC + GCC，11 个套件
-                                  340 项测试 + 16 个编译失败检查
+                                  368 项测试 + 16 个编译失败检查
 2. scripts\test_all_gcc.sh       任意平台，仅 GCC，8 个套件
-                                  142 项测试 + 8 个编译失败检查
-                                  （非 Windows 自动跳过 COM 测试）
+                                  Windows：156 项测试 + 8 个编译失败检查
+                                  其他平台：151 项、7 个套件（自动跳过 COM 测试）
 3. scripts\test_matrix.bat       多编译器矩阵，机器上装了什么就测什么
                                   VS2005~VS2022（x86/x64）、Clang-cl、GCC
+                                  老编译器档位（VS2005/2008/2010）会额外编译
+                                  test_weak_truth_cxx98.cpp 的两个头文件版本
 4. scripts\run_100_gcc.sh        把 test_all_gcc.sh 连跑 100 次
 5. scripts\test_arx_sdk.bat      对着本机的 ObjectARX SDK 做编译级探针（只编译，不链接不运行）
                                   自动找 C:\ObjectARX<年份>（可用参数指定别的根目录），
@@ -33,8 +35,11 @@ test_all.bat / test_matrix.bat 通过 _setup_msvc.bat 自动初始化 MSVC 环�
 7. test_dispose_semantics.cpp    类型擦除删除器回归            7 项
                                  GCC 下带 -Wall -Wextra -Werror 警告门禁
 8. test_weak_semantics.cpp       weak_ptr / base_ptr / unique_ptr 安全修复回归
-                                 21 项，用 ST、MT 两个头文件各编译一次
-9. compile_fail\                 必须编译失败的用例，4 个源文件：
+                                 28 项，用 ST、MT 两个头文件各编译一次
+9. test_weak_truth_cxx98.cpp     weak_ptr 真值判断与 reset(0) 的 C++03 分支
+                                 （安全 bool 转换），纯 C++98，两个头文件各编译一次
+10. arx_sdk_probe.cpp           对着 ObjectARX SDK 类型的编译级探针（只编译，不运行）
+11. compile_fail\                必须编译失败的用例，4 个源文件：
    - cf_weak_reset_raw.cpp           weak_ptr::reset(new T)
    - cf_weak_base_reset_raw.cpp      经 base_ptr 视图对 weak_ptr 调裸指针 reset
    - cf_cross_kind_move_ctor.cpp     强/弱之间经 base_ptr 视图移动构造

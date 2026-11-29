@@ -11,7 +11,7 @@ FILES_DELETED=0
 
 # Clean scripts directory
 echo "Cleaning scripts directory..."
-for f in *.exe *.obj *.pdb *.ilk; do
+for f in *.exe *.obj *.o *.pdb *.ilk; do
     if [ -f "$f" ]; then
         echo "  Deleting: $f"
         rm -f "$f"
@@ -22,7 +22,7 @@ done
 # Clean root directory
 echo "Cleaning root directory..."
 cd ..
-for f in *.exe *.obj *.pdb *.ilk; do
+for f in *.exe *.obj *.o *.pdb *.ilk; do
     if [ -f "$f" ]; then
         echo "  Deleting: $f"
         rm -f "$f"

@@ -298,7 +298,8 @@ unique_ptr.release();  // Release ownership, return raw pointer
 | `smart_ptr_mt.h` multi-threaded tests | 41/41 | 41/41 |
 | Race condition stress tests | 5/5 | 5/5 |
 | catch2 full tests | 39/39 | 39/39 |
-| weak semantics tests (`test_weak_semantics.cpp`, both headers) | 21/21 | 21/21 |
+| weak semantics tests (`test_weak_semantics.cpp`, both headers) | 28/28 | 28/28 |
+| weak_ptr truth in C++98 mode (`test_weak_truth_cxx98.cpp`, both headers) | Pass | Pass |
 | compile-fail checks (`tests/compile_fail/`, both headers) | 8/8 rejected | 8/8 rejected |
 | COM pointer tests (`test_com.cpp`) | 5/5 | Skipped (`windows.h` unavailable) |
 | 100-run stress tests | Pass | Pass |
@@ -337,6 +338,31 @@ cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude tests\test_comprehensive.cpp
 :: Compile demo
 cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude demo.cpp
 ```
+
+## ObjectARX (AutoCAD) Notes
+
+One code base for AutoCAD 2008 through 2026 means building with VS2005 through VS2022,
+which is exactly the range this C++98 library targets. `scripts\test_arx_sdk.bat`
+compiles `tests\arx_sdk_probe.cpp` against every `C:\ObjectARX<year>` SDK it finds
+(compile only - SDK objects cannot be created outside AutoCAD).
+
+Rules to stay on the safe side:
+
+- **Own only your own heap objects.** A smart pointer may own an `AcDbObject` only
+  while it is brand-new and not yet appended. After `appendAcDbEntity()` /
+  `addToDatabase()` the database owns it: close it, or hold it in the SDK's
+  `AcDbObjectPointer`. A `shared_ptr` that deletes a database-resident object is a
+  crash. `shared_ptr` has no `release()`, so keep the raw pointer until the append
+  (`unique_ptr` does have `release()`).
+- **Globals and statics use `smart_ptr_mt.h`, locals use `smart_ptr.h`.** Documents
+  run on separate threads in MDI mode.
+- **Do not pass smart pointers across module boundaries.** Each ARX module
+  instantiates its own copy; an object created in one module and destroyed in another
+  is only safe with an identical CRT. Hand out raw pointers or `AcDbObjectId`.
+- **Catch exceptions at the command entry point.**
+
+Not provided (compared with `std::shared_ptr`): aliasing constructor,
+`enable_shared_from_this`, `std::hash` specialisation, custom deleter as part of the type.
 
 ## Clean Build Artifacts
 

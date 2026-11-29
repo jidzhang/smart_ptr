@@ -350,20 +350,14 @@ namespace smart_ptr
 			return is_strong ? (m_ptr != 0) : (m_counter != 0 && !m_counter->expired());
 		}
 
-		// Allocate the control block. If allocation throws, the would-be
-		// owner disposes of the pointer before rethrowing (std::shared_ptr
-		// does the same), so adopting a raw pointer never leaks it.
+		// Allocate the control block. Deliberately no try/catch: these
+		// headers must keep compiling in translation units built with
+		// exceptions disabled. If allocation throws, the raw pointer is
+		// left exactly as the caller handed it over - neither adopted nor
+		// deleted - and *this is unchanged (see the callers below).
 		static ref_count* make_counter(const void* managed, typename ref_count::DisposeFn dispose)
 		{
-			try
-			{
-				return new ref_count(managed, dispose);
-			}
-			catch (...)
-			{
-				dispose(managed);
-				throw;
-			}
+			return new ref_count(managed, dispose);
 		}
 
 		// The control block is allocated before ownership is stored: if new
@@ -390,6 +384,12 @@ namespace smart_ptr
 		{
 			if (is_strong && p != 0)
 			{
+				// self-reset (sp.reset(sp.get())) keeps the current ownership;
+				// releasing first would destroy the object being stored
+				if ((void*)p == (void*)m_ptr)
+				{
+					return;
+				}
 				ref_count* fresh = make_counter(p, dispose);
 				release();
 				m_counter = fresh;
@@ -965,12 +965,22 @@ namespace smart_ptr
 		// weak_ptr never owns: base_ptr's raw-pointer resets would silently
 		// drop their argument on the floor (base reset_impl ignores p when
 		// is_strong is false). Those overloads are protected in base_ptr now;
-		// the two declarations below keep reset() and reset(const base_ptr&)
-		// visible on weak_ptr itself.
-		void reset()
+		// the declarations below keep the no-argument and null-constant forms
+		// visible on weak_ptr itself. reset() and reset(0) only release, as
+		// they always did (they used to bind to the base reset(T* p = 0)).
+		void reset(int /*null*/ = 0)
 		{
 			baseClass::release();
 		}
+
+#if SMART_PTR_SUPPORT_MOVE
+		// reset(nullptr) is the same; it exists so nullptr is not ambiguous
+		// between reset(int) and reset(const base_ptr&).
+		void reset(std::nullptr_t)
+		{
+			reset(0);
+		}
+#endif
 
 		template <class Q, bool b, typename mem_mgr2>
 		void reset(const base_ptr<Q, b, mem_mgr2>& rhs)
@@ -981,7 +991,7 @@ namespace smart_ptr
 		// return true if resource no longer exists
 		bool expired() const
 		{
-			return baseClass::m_counter ? baseClass::m_counter->expired() : true;
+			return !baseClass::alive();
 		}
 
 		// convert to shared_ptr
@@ -1004,7 +1014,9 @@ namespace smart_ptr
 		}
 
 	private:
-		operator T* () const SMART_PTR_NOEXCEPT;
+		// No private "operator T*()" here on purpose: it would take part in
+		// overload resolution and make "if (wp)" ambiguous against the
+		// base class safe-bool conversion in C++03.
 		T& operator*() const SMART_PTR_NOEXCEPT;
 		T* operator->() const SMART_PTR_NOEXCEPT;
 		T* get() const SMART_PTR_NOEXCEPT;

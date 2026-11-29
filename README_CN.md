@@ -298,8 +298,9 @@ unique_ptr.release();  // 释放所有权，返回原始指针
 | `smart_ptr_mt.h` 多线程测试 | 41/41 | 41/41 |
 | 竞态条件压力测试 | 5/5 | 5/5 |
 | catch2 完整测试 | 39/39 | 39/39 |
-| weak 语义测试（`test_weak_semantics.cpp`，两个头文件） | 12/12 | 12/12 |
-| 编译失败检查（`tests/compile_fail/`，两个头文件） | 6/6 按预期拒绝 | 6/6 按预期拒绝 |
+| weak 语义测试（`test_weak_semantics.cpp`，两个头文件） | 28/28 | 28/28 |
+| weak_ptr 真值判断 C++98 模式（`test_weak_truth_cxx98.cpp`，两个头文件） | 通过 | 通过 |
+| 编译失败检查（`tests/compile_fail/`，两个头文件） | 8/8 按预期拒绝 | 8/8 按预期拒绝 |
 | COM 指针测试（`test_com.cpp`） | 5/5 | 跳过（`windows.h` 不可用） |
 | 100 次循环压力测试 | 通过 | 通过 |
 
@@ -337,6 +338,25 @@ cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude tests\test_comprehensive.cpp
 :: 编译 demo
 cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude demo.cpp
 ```
+
+## ObjectARX（AutoCAD）注意事项
+
+一套代码覆盖 AutoCAD 2008 ~ 2026，意味着要用 VS2005 ~ VS2022 编译，正是这个 C++98 库的适用范围。
+`scripts\test_arx_sdk.bat` 会对本机 `C:\ObjectARX<年份>` 的每个 SDK 编译 `tests\arx_sdk_probe.cpp`
+（只编译不运行——SDK 对象不能脱离 AutoCAD 创建）。
+
+几条必须守住的使用纪律：
+
+- **只让它管你自己 new 出来的堆对象。** 智能指针只能在 `AcDbObject` 刚创建、尚未入库的这段时间持有它。
+  一旦调用 `appendAcDbEntity()` / `addToDatabase()`，对象就归数据库所有：要关闭它，或用 SDK 自带的
+  `AcDbObjectPointer` 持有。用 `shared_ptr` 去 `delete` 一个已入库的对象会崩溃。`shared_ptr` 没有
+  `release()`，入库前请用裸指针（`unique_ptr` 有 `release()`）。
+- **全局/静态对象用 `smart_ptr_mt.h`，函数内局部对象用 `smart_ptr.h`。** 多文档模式下各文档运行在不同线程。
+- **不要让智能指针跨模块传递。** 每个 ARX 模块会实例化自己的副本，跨模块创建/析构对象只有 CRT 完全一致时才安全。
+  对外只给裸指针或 `AcDbObjectId`。
+- **在命令入口接住异常。**
+
+与 `std::shared_ptr` 相比没有的能力：别名构造、`enable_shared_from_this`、`std::hash` 特化、把自定义删除器放进类型。
 
 ## 清理生成的文件
 

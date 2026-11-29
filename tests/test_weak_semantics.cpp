@@ -103,12 +103,27 @@ int main()
     weak_ptr<Base> weakNull(nullptr);
     check(!fromNull && !weakNull && weakNull.expired(), "nullptr construction yields empty pointers");
 
+    // reset(0) / reset(nullptr) on a weak_ptr only releases; a real pointer
+    // is rejected at compile time (see compile_fail/)
+    shared_ptr<Base> keep(new Base());
+    weak_ptr<Base> wr(keep);
+    wr.reset(0);
+    check(wr.expired() && keep.use_count() == 1, "weak_ptr::reset(0) releases the reference");
+    wr.reset(keep);
+    wr.reset(nullptr);
+    check(wr.expired(), "weak_ptr::reset(nullptr) releases the reference");
+
     // the owning wrappers keep their raw-pointer reset after base_ptr's became protected
     shared_ptr<Base> owner(new Base());
     owner.reset(new Base());
     check(owner && owner.use_count() == 1, "shared_ptr::reset(new T) still works");
-    owner.reset(live);
-    check(!owner, "shared_ptr::reset(const base_ptr&) still works");
+    shared_ptr<Base> source(new Base());
+    weak_ptr<Base> watch(source);
+    owner.reset(source);
+    check(owner && owner.use_count() == 2, "shared_ptr::reset(const base_ptr&) still works");
+    owner.reset();
+    source.reset();
+    check(watch.expired(), "reset target is released exactly once");
     shared_array<int> arr(new int[3]);
     arr.reset(new int[4]);
     arr[0] = 7;
@@ -123,6 +138,18 @@ int main()
         up.reset(up.get());
     }
     check(Counted::destroyed == 1, "unique_ptr self-reset keeps a single owner");
+    {
+        shared_ptr<Counted> sp1(new Counted());
+        sp1.reset(sp1.get());
+        check(sp1 && sp1.use_count() == 1, "shared_ptr self-reset keeps the current ownership");
+    }
+    check(Counted::destroyed == 2, "shared_ptr self-reset destroys the object exactly once");
+    {
+        shared_array<Counted> sa(new Counted[2]);
+        sa.reset(sa.get());
+        check(sa && sa.use_count() == 1, "shared_array self-reset keeps the current ownership");
+    }
+    check(Counted::destroyed == 4, "shared_array self-reset destroys the array exactly once");
 
     printf("\nweak semantics: %d passed, %d failed\n", pass_count, fail_count);
     fflush(stdout);
