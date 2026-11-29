@@ -9,9 +9,10 @@ REM  test set against each. No hardcoded pass counts -- each test
 REM  binary is its own oracle (exits non-zero on failure).
 REM
 REM  Test set by tier:
-REM    cpp98 (VS2005/2008/2010) -> demo + comprehensive + dispose
-REM                                (these compilers take the real C++98
-REM                                code path; only the move tests stub out)
+REM    cpp98 (VS2005/2008/2010) -> demo + comprehensive + comprehensive_mt
+REM                                + com + dispose (these compilers take the
+REM                                real C++98 code path; only the move tests
+REM                                stub out)
 REM    full  (VS2012+, Clang, GCC) -> demo + comprehensive +
 REM                                   comprehensive_mt + race + com +
 REM                                   dispose semantics
@@ -108,7 +109,7 @@ for %%X in ("!CC!") do set "CCNAME=%%~nX%%~xX"
 where "!CCNAME!" >nul 2>&1
 if errorlevel 1 (
     echo   [SKIP] !CCNAME! not available after setup
-    endlocal & set "PASS=%PASS%" & set "FAIL=%FAIL%" & set "SKIP=%SKIP%"
+    endlocal & set "PASS=%PASS%" & set "FAIL=%FAIL%" & set /a SKIP+=1
     goto :eof
 )
 if "!TIER!"=="cpp98" (
@@ -116,6 +117,8 @@ if "!TIER!"=="cpp98" (
     call :msvc_test demo    "..\demo.cpp"                     "demo_!LABEL!.exe"    "!BASE!"
     call :msvc_test comp    "..\tests\test_comprehensive.cpp" "comp_!LABEL!.exe"    "!BASE!"
     call :msvc_test dispose "..\tests\test_dispose_semantics.cpp" "dispose_!LABEL!.exe" "!BASE!"
+    call :msvc_test comp_mt "..\tests\test_comprehensive_mt.cpp" "comp_mt_!LABEL!.exe" "!BASE!"
+    call :msvc_test com     "..\tests\test_com.cpp"              "com_!LABEL!.exe"     "!BASE! -DUNICODE -D_UNICODE"
 ) else (
     set "BASE=-nologo -W4 -EHsc -utf-8 -O2"
     set "COMFLAGS=-nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE"
