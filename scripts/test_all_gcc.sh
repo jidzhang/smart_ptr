@@ -20,8 +20,8 @@ T_RACE=5
 T_TS=8
 T_DISPOSE=7
 T_CXX98=17
-T_WEAK=12
-T_CF=3
+T_WEAK=21
+T_CF=4
 
 # Print the captured compiler output indented, so failures show the real cause
 show_err() {
@@ -261,7 +261,7 @@ for HEADER in smart_ptr.h smart_ptr_mt.h; do
             echo "  [PASS] GCC / test_weak_semantics / $HEADER - $T_WEAK/$T_WEAK"
         fi
     fi
-    for CASE in cf_weak_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign; do
+    for CASE in cf_weak_reset_raw cf_weak_base_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign; do
         g++ -std=c++11 -Wall -O2 -c -I../include $EXTRA -o _cf_gcc.o ../tests/compile_fail/$CASE.cpp > "$ERRTMP" 2>&1
         CF_RC=$?
         cf_verdict "$CASE" "$HEADER"

@@ -1,9 +1,11 @@
-// Regression for the weak_ptr / base_ptr reference-kind fixes:
+// Regression for the weak_ptr / base_ptr / unique_ptr safety fixes:
 //   - same-kind moves through the wrappers still work
 //   - weak_ptr::reset() / reset(const base_ptr&) still work
 //   - a strong pointer built from an expired weak pointer stays empty
+//   - an expired weak_ptr tests false
+//   - nullptr construction, raw reset on the owning wrappers, unique_ptr self-reset
 // Build twice per compiler: once as is (ST header), once with
-// -DSMART_PTR_HEADER=smart_ptr_mt.h (MT header).
+// -DSMART_PTR_TEST_MT=1 (MT header).
 // The compile-fail half of the coverage lives in tests/compile_fail/.
 #include <stdio.h>
 #include <utility>
@@ -30,10 +32,18 @@ static void check(bool ok, const char* name)
         ++fail_count;
         printf("  [FAIL] %s\n", name);
     }
+    fflush(stdout);
 }
 
 struct Base { int v; };
 struct Derived : Base { };
+
+struct Counted
+{
+    static int destroyed;
+    ~Counted() { ++destroyed; }
+};
+int Counted::destroyed = 0;
 
 int main()
 {
@@ -43,7 +53,7 @@ int main()
     weak_ptr<Derived> wp(sp);
     weak_ptr<Derived> wp2(std::move(wp));
     shared_ptr<Derived> sp2(std::move(sp));
-    check(wp2.expired() == false && sp2 && sp2->v == 1, "same-kind move keeps the object alive");
+    check(!wp2.expired() && sp2 && sp2->v == 1, "same-kind move keeps the object alive");
     check(!sp && wp.expired(), "moved-from wrappers are empty");
     check(sp2.use_count() == 1, "moved strong pointer owns exactly one reference");
 
@@ -77,6 +87,42 @@ int main()
     weak_ptr<Base> wmoved(std::move(wexp));
     shared_ptr<Base> fromMoved(wmoved);
     check(!fromMoved, "strong from moved-from weak is empty");
+
+    // truth of a weak_ptr means "alive": an expired weak_ptr still holds
+    // the stale pointer, so testing m_ptr would report true
+    shared_ptr<Base> live(new Base());
+    weak_ptr<Base> wl(live);
+    check((bool)wl && !(!wl), "alive weak_ptr is true");
+    live.reset();
+    check(!(bool)wl && !wl, "expired weak_ptr is false");
+    check(((wl == 0) == !(bool)wl) && ((wl != 0) == (bool)wl),
+          "weak_ptr == 0 agrees with its truth value");
+
+    // nullptr construction (C++11 only, like std::shared_ptr / std::weak_ptr)
+    shared_ptr<Base> fromNull(nullptr);
+    weak_ptr<Base> weakNull(nullptr);
+    check(!fromNull && !weakNull && weakNull.expired(), "nullptr construction yields empty pointers");
+
+    // the owning wrappers keep their raw-pointer reset after base_ptr's became protected
+    shared_ptr<Base> owner(new Base());
+    owner.reset(new Base());
+    check(owner && owner.use_count() == 1, "shared_ptr::reset(new T) still works");
+    owner.reset(live);
+    check(!owner, "shared_ptr::reset(const base_ptr&) still works");
+    shared_array<int> arr(new int[3]);
+    arr.reset(new int[4]);
+    arr[0] = 7;
+    check(arr[0] == 7, "shared_array::reset(new T[]) still works");
+    arr.reset();
+    check(!arr, "shared_array::reset() releases the array");
+
+    // self-reset must not destroy the pointer that is being kept
+    Counted::destroyed = 0;
+    {
+        unique_ptr<Counted> up(new Counted());
+        up.reset(up.get());
+    }
+    check(Counted::destroyed == 1, "unique_ptr self-reset keeps a single owner");
 
     printf("\nweak semantics: %d passed, %d failed\n", pass_count, fail_count);
     fflush(stdout);

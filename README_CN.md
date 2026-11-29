@@ -38,7 +38,6 @@ scripts/build_demo.bat     - 编译 demo.cpp
 ```
 Windows:
   scripts/test_all.bat        - MSVC 一键运行所有测试（含 COM）
-  scripts/run_100_msvc.bat    - MSVC 100 次循环压力测试
 
 Linux / macOS:
   scripts/test_all_gcc.sh     - GCC 一键运行所有测试（自动跳过 COM）
@@ -158,7 +157,6 @@ scripts/test_smart_ptr_mt_gcc.sh
 **MSVC（Windows）：**
 ```bat
 scripts\test_all.bat         :: 单次完整测试（含 COM）
-scripts\run_100_msvc.bat     :: 100 次循环压力测试
 ```
 
 **GCC / Linux / macOS：**

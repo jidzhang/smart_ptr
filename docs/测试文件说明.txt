@@ -1,129 +1,80 @@
 ===========================================
 smart_ptr 测试文件结构说明
 ===========================================
+（以 scripts\test_all.bat 的输出为准，本文件只做导航）
 
-【核心测试入口】
+【一键入口】
 
-1. 100 次循环压力测试
-   run_100_msvc.bat  - MSVC 版本
-   run_100_gcc.sh    - GCC 版本
+1. scripts\test_all.bat          Windows，MSVC + GCC，11 个套件
+                                  340 项测试 + 16 个编译失败检查
+2. scripts\test_all_gcc.sh       任意平台，仅 GCC，8 个套件
+                                  142 项测试 + 8 个编译失败检查
+                                  （非 Windows 自动跳过 COM 测试）
+3. scripts\test_matrix.bat       多编译器矩阵，机器上装了什么就测什么
+                                  VS2005~VS2022（x86/x64）、Clang-cl、GCC
+4. scripts\run_100_gcc.sh        把 test_all_gcc.sh 连跑 100 次
 
-   这两个脚本会调用：
-   - test_msvc.bat (MSVC)  -> 测试 demo + test_smart_ptr + test_thread_safety
-   - test_gcc.bat (GCC)    -> 测试 demo + test_smart_ptr + test_thread_safety
+四个脚本都从自身目录解析路径，在任意工作目录下调用均可。
+test_all.bat / test_matrix.bat 通过 _setup_msvc.bat 自动初始化 MSVC 环境，
+不需要先执行 vcvars64.bat。
 
-2. 完整测试套件（MSVC + GCC）
-   test_all.bat  - 运行所有 4 个单元测试套件
-                 - smart_ptr.h (MSVC + GCC)
-                 - smart_ptr_mt.h (MSVC + GCC)
+【测试源文件（tests\）】
 
-===========================================
+1. test_comprehensive.cpp        smart_ptr.h（单线程版）      17 项
+2. test_comprehensive_mt.cpp     smart_ptr_mt.h（多线程版）   41 项
+3. test_com.cpp                  COM 指针（com_mem_mgr）       5 项   仅 Windows
+4. test_smart_ptr.cpp            Catch2 单元测试               39 项
+5. test_thread_safety.cpp        线程安全场景                  8 项
+6. test_race_condition.cpp       引用计数竞态压力测试          5 个场景
+7. test_dispose_semantics.cpp    类型擦除删除器回归            7 项
+                                 GCC 下带 -Wall -Wextra -Werror 警告门禁
+8. test_weak_semantics.cpp       weak_ptr / base_ptr / unique_ptr 安全修复回归
+                                 21 项，用 ST、MT 两个头文件各编译一次
+9. compile_fail\                 必须编译失败的用例，4 个源文件：
+   - cf_weak_reset_raw.cpp           weak_ptr::reset(new T)
+   - cf_weak_base_reset_raw.cpp      经 base_ptr 视图对 weak_ptr 调裸指针 reset
+   - cf_cross_kind_move_ctor.cpp     强/弱之间经 base_ptr 视图移动构造
+   - cf_cross_kind_move_assign.cpp   强/弱之间经 base_ptr 视图移动赋值
 
-【单元测试文件说明】
+   判定规则：编译必须失败，且报错必须落在源文件第 11 行（违规语句所在行），
+   否则按“错误原因不对”报告并打印编译器输出。新增用例时保持违规语句在第 11 行。
 
-1. test_comprehensive.cpp
-   - 测试头文件: smart_ptr.h (单线程版本)
-   - 代码标准: 严格 C++98
-   - MSVC 脚本: test_smart_ptr_msvc.bat
-   - GCC 脚本:  test_smart_ptr_gcc.bat
-   - 测试数量: 7 个
-   - 测试结果: ✅ MSVC 7/7 通过, GCC 7/7 通过
+test_weak_semantics.cpp 与 compile_fail\ 的用例通过 -DSMART_PTR_TEST_MT=1
+选择 smart_ptr_mt.h，不加该宏则使用 smart_ptr.h。
+同一翻译单元只能包含两个头文件之一，同时包含会触发 #error。
 
-2. test_comprehensive_mt.cpp
-   - 测试头文件: smart_ptr_mt.h (多线程版本)
-   - 代码标准: C++98 (测试代码可用 C++11)
-   - MSVC 脚本: test_smart_ptr_mt_msvc.bat
-   - GCC 脚本:  test_smart_ptr_mt_gcc.bat
-   - 测试数量: 32 个
-   - 测试结果: ✅ MSVC 32/32 通过, GCC 32/32 通过
+【单项脚本（scripts\）】
 
-===========================================
+- test_smart_ptr_msvc.bat / test_smart_ptr_gcc.bat / test_smart_ptr_gcc.sh
+                                smart_ptr.h 套件（附带编译 demo）
+- test_smart_ptr_mt_msvc.bat / test_smart_ptr_mt_gcc.bat / test_smart_ptr_mt_gcc.sh
+                                smart_ptr_mt.h 套件
+- test_com_msvc.bat             COM 测试
+- test_race_condition.bat       竞态压力测试（MSVC + GCC）
+- build_demo.bat                只编译 demo.cpp
+- clean.bat / clean.sh          删除 scripts\ 和根目录下的 *.exe *.obj *.pdb *.ilk
 
-【演示程序】
+【手动编译】
 
-demo.cpp          - 严格 C++98 代码，无 C++11 特性
-                  使用 smart_ptr_mt.h
-build_demo.bat    - 单独编译 demo.cpp 的脚本
+在仓库根目录（MSVC 需先初始化环境）：
 
-运行方式:
-  build_demo.bat      -> 生成 demo.exe
+  cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude tests\test_comprehensive.cpp -Fetest_st.exe
+  cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude tests\test_comprehensive_mt.cpp -Fetest_mt.exe
+  cl -nologo -W4 -EHsc -utf-8 -O2 -Iinclude -DSMART_PTR_TEST_MT=1 tests\test_weak_semantics.cpp -Fetest_weak.exe
 
-===========================================
+  g++ -std=c++11 -Wall -O2 -Iinclude -o test_st tests/test_comprehensive.cpp
+  g++ -std=c++11 -Wall -O2 -Iinclude -o test_mt tests/test_comprehensive_mt.cpp
+  g++ -std=c++11 -Wall -O2 -Iinclude -DSMART_PTR_TEST_MT=1 -o test_weak tests/test_weak_semantics.cpp
+  g++ -std=c++98 -Wall -O2 -Iinclude -o test_cxx98 tests/test_comprehensive.cpp
 
-【完整测试验证命令】
+所有测试程序退出码 0 表示全部通过，非 0 表示有失败。
 
-# smart_ptr.h (单线程版本)
-MSVC:
-  cl -nologo -W4 -EHsc -utf-8 -O2 test_comprehensive.cpp
-  test_comprehensive.exe
+【说明】
 
-GCC:
-  g++ -std=c++98 -Wall -O2 -o test_comprehensive.exe test_comprehensive.cpp
-  ./test_comprehensive.exe
-
-# smart_ptr_mt.h (多线程版本)
-MSVC:
-  cl -nologo -W4 -EHsc -utf-8 -O2 test_comprehensive_mt.cpp
-  test_comprehensive_mt.exe
-
-GCC:
-  g++ -std=c++98 -Wall -O2 -o test_comprehensive_mt.exe test_comprehensive_mt.cpp
-  ./test_comprehensive_mt.exe
-
-===========================================
-
-【测试结果汇总】✅ 全部通过
-
-| 测试项 | MSVC | GCC |
-|--------|------|-----|
-| smart_ptr.h      | 7/7 ✅ | 7/7 ✅ |
-| smart_ptr_mt.h   | 32/32 ✅ | 32/32 ✅ |
-| **总计**         | **39/39 ✅** | **39/39 ✅** |
-
-===========================================
-
-【文件命名规范】
-
-单元测试脚本（4个）：
-- test_smart_ptr_msvc.bat      -> 测试 smart_ptr.h (MSVC)
-- test_smart_ptr_gcc.bat       -> 测试 smart_ptr.h (GCC)
-- test_smart_ptr_mt_msvc.bat   -> 测试 smart_ptr_mt.h (MSVC)
-- test_smart_ptr_mt_gcc.bat    -> 测试 smart_ptr_mt.h (GCC)
-
-完整测试脚本（4个）：
-- test_msvc.bat                -> MSVC 完整测试 (demo + test_smart_ptr + test_thread_safety)
-- test_gcc.bat                 -> GCC 完整测试 (demo + test_smart_ptr + test_thread_safety)
-- test_all.bat                 -> 运行所有 4 个单元测试套件
-
-压力测试脚本（2个）：
-- run_100_msvc.bat             -> MSVC 100次循环压力测试
-- run_100_gcc.sh               -> GCC 100次循环压力测试
-
-编译脚本（3个）：
-- build_demo.bat               -> 编译 demo.cpp
-- build_msvc.bat               -> 编译 demo + test_smart_ptr + test_thread_safety (MSVC)
-- build_gcc.bat                -> 编译 demo + test_smart_ptr + test_thread_safety (GCC)
-
-清理脚本：
-- clean.bat                    -> 清理生成的文件
-
-===========================================
-
-【测试层次】
-
-1. 快速单元测试（推荐用于快速验证）
-   test_smart_ptr_msvc.bat      - smart_ptr.h (7 个测试)
-   test_smart_ptr_mt_msvc.bat   - smart_ptr_mt.h (32 个测试)
-
-2. 完整功能测试（包括 demo 和多线程测试）
-   test_msvc.bat                - MSVC 版本
-   test_gcc.bat                 - GCC 版本
-
-3. 压力测试（验证稳定性）
-   run_100_msvc.bat             - MSVC 100次循环
-   run_100_gcc.sh               - GCC 100次循环
-
-4. 全平台测试（一键运行所有测试）
-   test_all.bat                 - 测试所有 4 个组合
-
+- MSVC VS2015 及以后无论是否指定 /std:c++03 都走 C++11 分支，
+  真正的 C++98 代码分支只能由 GCC -std=c++98 覆盖（见上面最后一条命令）。
+- 竞态与线程安全测试对时序敏感。出现失败时按异常处理：查清原因后整轮重跑，
+  不要当作噪声归档。
+- 从 Git Bash 调用 .bat 时需加 MSYS_NO_PATHCONV=1，否则 cmd 的 /c 开关会被
+  路径转换吃掉，测试根本没跑却返回 0。
 ===========================================

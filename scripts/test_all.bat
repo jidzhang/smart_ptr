@@ -36,9 +36,9 @@ set /a T_TS=8
 set /a T_CATCH=39
 set /a T_DISPOSE=7
 set /a T_CXX98=17
-set /a T_WEAK=12
+set /a T_WEAK=21
 REM Compile-fail cases x headers, per compiler (see ..\tests\compile_fail)
-set /a T_CF=6
+set /a T_CF=8
 
 :: --------------------------------------------
 :: MSVC Tests
@@ -392,7 +392,7 @@ call :ws_build "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
 
 set /a CF_PASS=0
 set /a CF_FAIL=0
-for %%S in (cf_weak_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign) do (
+for %%S in (cf_weak_reset_raw cf_weak_base_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign) do (
     call :cf_build %%S "" smart_ptr.h
     call :cf_build %%S "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
 )

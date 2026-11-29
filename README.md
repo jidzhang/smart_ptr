@@ -38,7 +38,6 @@ scripts/build_demo.bat     - Compile demo.cpp
 ```
 Windows:
   scripts/test_all.bat        - MSVC one-click run all tests (includes COM)
-  scripts/run_100_msvc.bat    - MSVC 100-run stress test
 
 Linux / macOS:
   scripts/test_all_gcc.sh     - GCC one-click run all tests (auto-skips COM)
@@ -158,7 +157,6 @@ scripts/test_smart_ptr_mt_gcc.sh
 **MSVC (Windows):**
 ```bat
 scripts\test_all.bat         :: Single full test run (includes COM)
-scripts\run_100_msvc.bat     :: 100-run stress test
 ```
 
 **GCC / Linux / macOS:**
@@ -300,8 +298,8 @@ unique_ptr.release();  // Release ownership, return raw pointer
 | `smart_ptr_mt.h` multi-threaded tests | 41/41 | 41/41 |
 | Race condition stress tests | 5/5 | 5/5 |
 | catch2 full tests | 39/39 | 39/39 |
-| weak semantics tests (`test_weak_semantics.cpp`, both headers) | 12/12 | 12/12 |
-| compile-fail checks (`tests/compile_fail/`, both headers) | 6/6 rejected | 6/6 rejected |
+| weak semantics tests (`test_weak_semantics.cpp`, both headers) | 21/21 | 21/21 |
+| compile-fail checks (`tests/compile_fail/`, both headers) | 8/8 rejected | 8/8 rejected |
 | COM pointer tests (`test_com.cpp`) | 5/5 | Skipped (`windows.h` unavailable) |
 | 100-run stress tests | Pass | Pass |
 

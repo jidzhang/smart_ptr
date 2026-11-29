@@ -147,7 +147,11 @@ namespace smart_ptr
 	template <class T, bool is_strong, typename mem_mgr>
 	class base_ptr
 	{
-	public:
+		// Raw-pointer ownership is for the owning wrappers only. These stay
+		// protected so a weak_ptr reached through its base view cannot take
+		// (and silently drop) a raw pointer; shared_ptr and shared_array
+		// republish reset through a using-declaration.
+	protected:
 		explicit base_ptr(T* p = 0) : m_counter(0), m_ptr(0)
 		{
 			if (p)
@@ -172,6 +176,8 @@ namespace smart_ptr
 				init_owned(p, dispose);
 			}
 		}
+
+	public:
 
 #if !defined(_MSC_VER) || _MSC_VER >= 1300
 		base_ptr(const base_ptr& rhs) : m_counter(0), m_ptr(0)
@@ -253,6 +259,7 @@ namespace smart_ptr
 			return (m_counter ? (1 == m_counter->get_ref_count()) : true);
 		}
 
+	protected:
 		void reset(T* p = 0)
 		{
 			reset_impl(p, &dispose_object_thunk<T, mem_mgr>);
@@ -267,6 +274,7 @@ namespace smart_ptr
 			reset_impl(p, &dispose_object_thunk<Q, mem_mgr>);
 		}
 
+	public:
 		template <class Q, bool b, typename mem_mgr2>
 		void reset(const base_ptr<Q, b, mem_mgr2>& rhs)
 		{
@@ -336,19 +344,30 @@ namespace smart_ptr
 
 		// Allocate the control block before ownership of the pointer is
 		// stored: if new throws, m_ptr is still 0 and no partially
-		// constructed object will delete p.
+		// constructed object will delete p. p itself is not leaked either:
+		// like std::shared_ptr's constructor, the would-be owner disposes
+		// of it before rethrowing.
 		void init_owned(const void* managed, typename ref_count::DisposeFn dispose)
 		{
 			if (is_strong)
 			{
-				m_counter = new ref_count(managed, dispose);
+				try
+				{
+					m_counter = new ref_count(managed, dispose);
+				}
+				catch (...)
+				{
+					dispose(managed);
+					throw;
+				}
 			}
 		}
 
 		// reset() body shared by both public overloads. The fresh counter
 		// is built before release() so a throwing allocation leaves *this
-		// untouched, and it is attached directly (no temporary holder) so
-		// the newborn count never churns through an inc/dec pair - two
+		// untouched (p is disposed first, as in init_owned), and it is
+		// attached directly (no temporary holder) so the
+		// newborn count never churns through an inc/dec pair - two
 		// interlocked round-trips in the MT header. The m_ptr store
 		// performs the same implicit Q* -> T* conversion as the
 		// constructor above, so downcasts and void* are rejected at
@@ -358,7 +377,16 @@ namespace smart_ptr
 		{
 			if (is_strong && p != 0)
 			{
-				ref_count* fresh = new ref_count(p, dispose);
+				ref_count* fresh;
+				try
+				{
+					fresh = new ref_count(p, dispose);
+				}
+				catch (...)
+				{
+					dispose(p);
+					throw;
+				}
 				release();
 				m_counter = fresh;
 				m_ptr = p;
@@ -510,9 +538,20 @@ namespace smart_ptr
 		friend shared_ptr<TT, mm> reinterpret_pointer_cast(const shared_ptr<QQ, mm>& sp);
 
 	public:
+		// Owning wrapper: take over the raw-pointer overloads base_ptr keeps
+		// protected (and keep reset(const base_ptr&) visible beside them).
+		using baseClass::reset;
+
 		shared_ptr() : baseClass(0)
 		{
 		}
+
+#if SMART_PTR_SUPPORT_MOVE
+		// Same as the default constructor; exists because std::shared_ptr has it.
+		shared_ptr(std::nullptr_t) : baseClass(0)
+		{
+		}
+#endif
 
 		template<class Q>
 		explicit shared_ptr(Q* p) : baseClass(p, &dispose_object_thunk<Q, mem_mgr>)
@@ -828,6 +867,13 @@ namespace smart_ptr
 		{
 		}
 
+#if SMART_PTR_SUPPORT_MOVE
+		// Same as the default constructor; exists because std::weak_ptr has it.
+		weak_ptr(std::nullptr_t) : baseClass(0)
+		{
+		}
+#endif
+
 		// construct weak_ptr object for resource owned by rhs
 		template <class Q, typename mem_mgr2>
 		weak_ptr(const shared_ptr<Q, mem_mgr2>& rhs) : baseClass(rhs)
@@ -914,9 +960,9 @@ namespace smart_ptr
 
 		// weak_ptr never owns: base_ptr's raw-pointer resets would silently
 		// drop their argument on the floor (base reset_impl ignores p when
-		// is_strong is false), so the two declarations below hide that whole
-		// base overload set and turn weak_ptr::reset(new T) into a compile
-		// error instead of a leak.
+		// is_strong is false). Those overloads are protected in base_ptr now;
+		// the two declarations below keep reset() and reset(const base_ptr&)
+		// visible on weak_ptr itself.
 		void reset()
 		{
 			baseClass::release();
@@ -926,6 +972,24 @@ namespace smart_ptr
 		void reset(const base_ptr<Q, b, mem_mgr2>& rhs)
 		{
 			baseClass::reset(rhs);
+		}
+
+		// Truth and negation mean "the object is still alive", not
+		// "m_ptr is non-null": after the object dies, other weak_ptrs keep
+		// the stale m_ptr, so the inherited tests would report true for an
+		// expired reference. This also matches operator==(weak_ptr, 0).
+#if __cplusplus >= 201103L || _MSC_VER >= 1900
+		SMART_PTR_EXPLICIT_BOOL() const SMART_PTR_NOEXCEPT { return !expired(); }
+#else
+		typedef T* (weak_ptr::*unspecified_bool_type)() const;
+		operator unspecified_bool_type() const SMART_PTR_NOEXCEPT
+		{
+			return expired() ? 0 : &weak_ptr::get;
+		}
+#endif
+		bool operator!() const SMART_PTR_NOEXCEPT
+		{
+			return expired();
 		}
 
 		// return true if resource no longer exists
@@ -1120,10 +1184,15 @@ namespace smart_ptr
 			return true;
 		}
 
+		// self-reset (up.reset(up.get())) must not delete the pointer it is
+		// about to store; std::unique_ptr guards the same way.
 		void reset(T* p = 0)
 		{
-			do_delete();
-			m_ptr = p;
+			if (p != m_ptr)
+			{
+				do_delete();
+				m_ptr = p;
+			}
 		}
 
 		T* release()
@@ -1145,6 +1214,7 @@ namespace smart_ptr
 			private_swap(m_ptr, rhs.m_ptr);
 		}
 
+	private:
 		T* m_ptr;
 	protected:
 
@@ -1475,6 +1545,10 @@ namespace smart_ptr
 		~shared_array()
 		{
 		}
+
+		// Owning wrapper: republish the raw-pointer overloads base_ptr keeps
+		// protected.
+		using baseClass::reset;
 
 		const T& operator[](int i) const
 		{
