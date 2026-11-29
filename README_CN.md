@@ -300,6 +300,8 @@ unique_ptr.release();  // 释放所有权，返回原始指针
 | `smart_ptr_mt.h` 多线程测试 | 41/41 | 41/41 |
 | 竞态条件压力测试 | 5/5 | 5/5 |
 | catch2 完整测试 | 39/39 | 39/39 |
+| weak 语义测试（`test_weak_semantics.cpp`，两个头文件） | 12/12 | 12/12 |
+| 编译失败检查（`tests/compile_fail/`，两个头文件） | 6/6 按预期拒绝 | 6/6 按预期拒绝 |
 | COM 指针测试（`test_com.cpp`） | 5/5 | 跳过（`windows.h` 不可用） |
 | 100 次循环压力测试 | 通过 | 通过 |
 

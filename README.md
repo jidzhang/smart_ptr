@@ -300,6 +300,8 @@ unique_ptr.release();  // Release ownership, return raw pointer
 | `smart_ptr_mt.h` multi-threaded tests | 41/41 | 41/41 |
 | Race condition stress tests | 5/5 | 5/5 |
 | catch2 full tests | 39/39 | 39/39 |
+| weak semantics tests (`test_weak_semantics.cpp`, both headers) | 12/12 | 12/12 |
+| compile-fail checks (`tests/compile_fail/`, both headers) | 6/6 rejected | 6/6 rejected |
 | COM pointer tests (`test_com.cpp`) | 5/5 | Skipped (`windows.h` unavailable) |
 | 100-run stress tests | Pass | Pass |
 

@@ -16,7 +16,7 @@ cd /d "%~dp0"
 REM --- Remove stale artifacts; a binary still running cannot be deleted and
 REM     would make the matching compile step fail with "Permission denied".
 REM     Every artifact this script builds matches test_*.exe.
-for %%f in (test_*.exe *.obj *.pdb *.ilk _err.tmp) do (
+for %%f in (test_*.exe *.obj *.o *.pdb *.ilk _err.tmp) do (
     if exist "%%f" (
         del /q "%%f" >nul 2>&1
         if exist "%%f" echo   [WARN] %%f is locked by a running process - terminate it and retry
@@ -36,6 +36,9 @@ set /a T_TS=8
 set /a T_CATCH=39
 set /a T_DISPOSE=7
 set /a T_CXX98=17
+set /a T_WEAK=12
+REM Compile-fail cases x headers, per compiler (see ..\tests\compile_fail)
+set /a T_CF=6
 
 :: --------------------------------------------
 :: MSVC Tests
@@ -43,7 +46,7 @@ set /a T_CXX98=17
 echo === MSVC Tests ===
 echo.
 
-echo [1/10] smart_ptr.h (MSVC)...
+echo [1/11] smart_ptr.h (MSVC)...
 cl -nologo -W4 -EHsc -utf-8 -O2 ..\tests\test_comprehensive.cpp -I..\include -Fetest_comprehensive_msvc.exe >nul 2>_err.tmp
 if errorlevel 1 (
     echo   [FAILED] Compile error
@@ -60,7 +63,7 @@ if errorlevel 1 (
     )
 )
 
-echo [2/10] smart_ptr_mt.h (MSVC)...
+echo [2/11] smart_ptr_mt.h (MSVC)...
 cl -nologo -W4 -EHsc -utf-8 -O2 -Fetest_comprehensive_mt_msvc.exe ..\tests\test_comprehensive_mt.cpp -I..\include >nul 2>_err.tmp
 if errorlevel 1 (
     echo   [FAILED] Compile error
@@ -77,7 +80,7 @@ if errorlevel 1 (
     )
 )
 
-echo [3/10] test_com.cpp (MSVC)...
+echo [3/11] test_com.cpp (MSVC)...
 cl -nologo -W4 -EHsc -O2 -DUNICODE -D_UNICODE ..\tests\test_com.cpp -I..\include >nul 2>_err.tmp
 if errorlevel 1 (
     echo   [FAILED] Compile error
@@ -101,7 +104,7 @@ echo.
 echo === GCC Tests ===
 echo.
 
-echo [4/10] smart_ptr.h (GCC)...
+echo [4/11] smart_ptr.h (GCC)...
 g++ -std=c++11 -Wall -O2 -o test_comprehensive_gcc.exe ../tests/test_comprehensive.cpp -I../include >nul 2>_err.tmp
 if errorlevel 1 (
     echo   [FAILED] Compile error
@@ -118,7 +121,7 @@ if errorlevel 1 (
     )
 )
 
-echo [5/10] smart_ptr_mt.h (GCC)...
+echo [5/11] smart_ptr_mt.h (GCC)...
 g++ -std=c++11 -Wall -O2 -o test_comprehensive_mt_gcc.exe ../tests/test_comprehensive_mt.cpp -I../include >nul 2>_err.tmp
 if errorlevel 1 (
     echo   [FAILED] Compile error
@@ -142,7 +145,7 @@ echo.
 echo === Race Condition ===
 echo.
 
-echo [6/10] stress test (MSVC + GCC)...
+echo [6/11] stress test (MSVC + GCC)...
 set /a RACE_PASS=0
 
 cl -nologo -W4 -EHsc -utf-8 -O2 ..\tests\test_race_condition.cpp -I..\include -Fetest_race_msvc.exe >nul 2>_err.tmp
@@ -193,7 +196,7 @@ echo.
 echo === Thread Safety ===
 echo.
 
-echo [7/10] thread safety (MSVC + GCC)...
+echo [7/11] thread safety (MSVC + GCC)...
 set /a TS_PASS=0
 
 cl -nologo -W4 -EHsc -utf-8 -O2 ..\tests\test_thread_safety.cpp -I..\include -Fetest_thread_safety_msvc.exe >nul 2>_err.tmp
@@ -244,7 +247,7 @@ echo.
 echo === Unit Test (Catch2) ===
 echo.
 
-echo [8/10] smart_ptr unit test (MSVC + GCC)...
+echo [8/11] smart_ptr unit test (MSVC + GCC)...
 set /a UT_PASS=0
 
 cl -nologo -W4 -EHsc -utf-8 -O2 ..\tests\test_smart_ptr.cpp -I..\include -Fetest_smart_ptr_msvc.exe >nul 2>_err.tmp
@@ -295,7 +298,7 @@ echo.
 echo === Dispose Semantics ===
 echo.
 
-echo [9/10] dispose semantics (MSVC + GCC)...
+echo [9/11] dispose semantics (MSVC + GCC)...
 set /a DS_PASS=0
 
 cl -nologo -W4 -EHsc -utf-8 -O2 ..\tests\test_dispose_semantics.cpp -I..\include -Fetest_dispose_semantics_msvc.exe >nul 2>_err.tmp
@@ -349,7 +352,7 @@ echo.
 echo === C++98 Mode ===
 echo.
 
-echo [10/10] C++98 mode check (GCC)...
+echo [10/11] C++98 mode check (GCC)...
 REM MSVC VS2015+ always takes the C++11 code path (_MSC_VER at least 1900),
 REM even under /std:c++03, so only GCC can exercise the real C++98 branch.
 REM Only the move tests compile to stubs in this mode; the cast tests run for real.
@@ -370,17 +373,54 @@ if errorlevel 1 (
 )
 
 :: --------------------------------------------
+:: Weak Semantics + Compile-Fail Checks (MSVC + GCC)
+:: --------------------------------------------
+echo.
+echo === Weak Semantics + Compile-Fail ===
+echo.
+
+echo [11/11] weak semantics + compile-fail checks (MSVC + GCC)...
+REM Every compile_fail case keeps its offending statement on line 11; the
+REM compiler error must be anchored there, so an unrelated failure (bad
+REM include, syntax error) cannot pass for the intended rejection.
+set "CF_MSVC_ANCHOR=(11):"
+set "CF_GCC_ANCHOR=:11:"
+set /a CF_ALL=T_CF*2
+
+call :ws_build "" smart_ptr.h
+call :ws_build "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
+
+set /a CF_PASS=0
+set /a CF_FAIL=0
+for %%S in (cf_weak_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign) do (
+    call :cf_build %%S "" smart_ptr.h
+    call :cf_build %%S "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
+)
+del _cf.tmp 2>nul
+
+if not !WS_FAIL! equ 0 goto :ws_failed
+if not !CF_FAIL! equ 0 goto :ws_failed
+echo   compile-fail: !CF_PASS!/!CF_ALL! checks rejected as intended (MSVC + GCC)
+set /a PASS+=1
+goto :ws_end
+
+:ws_failed
+set /a FAIL+=1
+
+:ws_end
+
+:: --------------------------------------------
 :: Summary
 :: --------------------------------------------
 echo.
 echo ============================================
-echo Results: !PASS!/10 suites passed, !FAIL!/10 failed
+echo Results: !PASS!/11 suites passed, !FAIL!/11 failed
 echo ============================================
 
 del _err.tmp 2>nul
 
 if !FAIL! equ 0 (
-    set /a TOTAL=T_ST*2+T_MT*2+T_COM+T_RACE*2+T_TS*2+T_CATCH*2+T_DISPOSE*2+T_CXX98
+    set /a TOTAL=T_ST*2+T_MT*2+T_COM+T_RACE*2+T_TS*2+T_CATCH*2+T_DISPOSE*2+T_CXX98+T_WEAK*4
     echo.
     echo   smart_ptr.h:     !T_ST! tests (MSVC + GCC^)
     echo   smart_ptr_mt.h:  !T_MT! tests (MSVC + GCC^)
@@ -390,10 +430,92 @@ if !FAIL! equ 0 (
     echo   smart_ptr (Catch2^): !T_CATCH! tests x2 (MSVC + GCC^)
     echo   dispose semantics: !T_DISPOSE! tests x2 (MSVC + GCC^)
     echo   C++98 mode (ST^):  !T_CXX98! tests (GCC^)
+    echo   weak semantics:    !T_WEAK! tests x2 headers (MSVC + GCC^)
+    echo   compile-fail:     !T_CF! checks per compiler (MSVC + GCC^)
     echo.
-    echo   Total: !TOTAL! tests across 10 suites
+    echo   Total: !TOTAL! tests + !CF_ALL! compile-fail checks across 11 suites
     echo ============================================
     exit /b 0
 ) else (
     exit /b 1
 )
+
+REM ============================================================
+REM  ws_build subroutine -- args: EXTRA_DEFINE HEADER
+REM  Builds and runs test_weak_semantics with MSVC and GCC for one
+REM  header; a define failure is counted once per compiler.
+REM ============================================================
+:ws_build
+set "WS_EXTRA=%~1"
+cl -nologo -W4 -EHsc -utf-8 -O2 %WS_EXTRA% ..\tests\test_weak_semantics.cpp -I..\include -Fetest_weak_semantics_msvc.exe >nul 2>_err.tmp
+if errorlevel 1 goto :ws_msvc_compile
+"%CD%\test_weak_semantics_msvc.exe" >nul 2>&1
+if errorlevel 1 goto :ws_msvc_run
+echo   [PASS] MSVC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!
+goto :ws_gcc
+
+:ws_msvc_compile
+echo   [FAILED] Compile error - MSVC / test_weak_semantics / %~2
+type _err.tmp 2>nul
+set /a WS_FAIL+=1
+goto :ws_gcc
+
+:ws_msvc_run
+echo   [FAILED] Tests failed - MSVC / test_weak_semantics / %~2
+set /a WS_FAIL+=1
+
+:ws_gcc
+g++ -std=c++11 -Wall -O2 -I../include %WS_EXTRA% -o test_weak_semantics_gcc.exe ../tests/test_weak_semantics.cpp >nul 2>_err.tmp
+if errorlevel 1 goto :ws_gcc_compile
+"%CD%\test_weak_semantics_gcc.exe" >nul 2>&1
+if errorlevel 1 goto :ws_gcc_run
+echo   [PASS] GCC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!
+exit /b 0
+
+:ws_gcc_compile
+echo   [FAILED] Compile error - GCC / test_weak_semantics / %~2
+type _err.tmp 2>nul
+set /a WS_FAIL+=1
+exit /b 0
+
+:ws_gcc_run
+echo   [FAILED] Tests failed - GCC / test_weak_semantics / %~2
+set /a WS_FAIL+=1
+exit /b 0
+
+
+REM ============================================================
+REM  cf_build subroutine -- args: CASE EXTRA_DEFINE HEADER
+REM  Compiles one compile_fail case against both compilers.
+REM ============================================================
+:cf_build
+set "CF_EXTRA=%~2"
+cl -nologo -W4 -EHsc -utf-8 -O2 -c %CF_EXTRA% -I..\include -Fo_cf_msvc.obj ..\tests\compile_fail\%~1.cpp >_cf.tmp 2>&1
+set /a CF_RC=!errorlevel!
+call :cf_verdict !CF_RC! MSVC %~1 %~3 "!CF_MSVC_ANCHOR!"
+g++ -std=c++11 -Wall -O2 -c %CF_EXTRA% -I../include -o _cf_gcc.o ../tests/compile_fail/%~1.cpp >_cf.tmp 2>&1
+set /a CF_RC=!errorlevel!
+call :cf_verdict !CF_RC! GCC %~1 %~3 "!CF_GCC_ANCHOR!"
+exit /b 0
+
+REM ============================================================
+REM  cf_verdict subroutine -- args: RC COMPILER CASE HEADER ANCHOR
+REM  PASS only when the compile failed AND the error sits on the
+REM  anchored line; anything else is reported with its real output.
+REM ============================================================
+:cf_verdict
+if not "%~1"=="0" (
+    findstr /c:"%~5" _cf.tmp >nul 2>&1
+    if not errorlevel 1 (
+        echo   [PASS] %~2 / %~3 / %~4 - rejected
+        set /a CF_PASS+=1
+    ) else (
+        echo   [FAILED] %~2 / %~3 / %~4 - rejected for the wrong reason:
+        type _cf.tmp
+        set /a CF_FAIL+=1
+    )
+) else (
+    echo   [FAILED] %~2 / %~3 / %~4 - still compiles
+    set /a CF_FAIL+=1
+)
+exit /b 0

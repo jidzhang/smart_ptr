@@ -20,6 +20,8 @@ T_RACE=5
 T_TS=8
 T_DISPOSE=7
 T_CXX98=17
+T_WEAK=12
+T_CF=3
 
 # Print the captured compiler output indented, so failures show the real cause
 show_err() {
@@ -39,8 +41,8 @@ else
     ON_WINDOWS=0
 fi
 
-# Total number of suites (always 7; test_com is skipped on non-Windows)
-TOTAL_SUITES=7
+# Total number of suites (always 8; test_com is skipped on non-Windows)
+TOTAL_SUITES=8
 
 # --------------------------------------------
 # GCC Tests
@@ -48,7 +50,7 @@ TOTAL_SUITES=7
 echo "=== GCC Tests ==="
 echo ""
 
-echo "[1/7] smart_ptr.h (GCC)..."
+echo "[1/8] smart_ptr.h (GCC)..."
 g++ -std=c++11 -Wall -O2 -I../include -o test_comprehensive_gcc.exe ../tests/test_comprehensive.cpp > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] Compile error"
@@ -65,7 +67,7 @@ else
     fi
 fi
 
-echo "[2/7] smart_ptr_mt.h (GCC)..."
+echo "[2/8] smart_ptr_mt.h (GCC)..."
 g++ -std=c++11 -Wall -O2 -I../include -o test_comprehensive_mt_gcc.exe ../tests/test_comprehensive_mt.cpp > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] Compile error"
@@ -83,7 +85,7 @@ else
 fi
 
 if [ $ON_WINDOWS -eq 1 ]; then
-    echo "[3/7] test_com.cpp (GCC)..."
+    echo "[3/8] test_com.cpp (GCC)..."
     g++ -std=c++11 -Wall -O2 -I../include -DUNICODE -D_UNICODE -o test_com_gcc.exe ../tests/test_com.cpp > /dev/null 2> "$ERRTMP"
     if [ $? -ne 0 ]; then
         echo "  [FAILED] Compile error"
@@ -100,7 +102,7 @@ if [ $ON_WINDOWS -eq 1 ]; then
         fi
     fi
 else
-    echo "[3/7] test_com.cpp (GCC)..."
+    echo "[3/8] test_com.cpp (GCC)..."
     echo "  [SKIP] Windows-only (requires windows.h)"
 fi
 
@@ -111,7 +113,7 @@ echo ""
 echo "=== Race Condition ==="
 echo ""
 
-echo "[4/7] stress test (GCC)..."
+echo "[4/8] stress test (GCC)..."
 g++ -O2 -std=c++11 -I../include -o test_race_gcc.exe ../tests/test_race_condition.cpp -pthread > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] GCC compile error"
@@ -135,7 +137,7 @@ echo ""
 echo "=== Thread Safety ==="
 echo ""
 
-echo "[5/7] thread safety (GCC)..."
+echo "[5/8] thread safety (GCC)..."
 g++ -O2 -std=c++11 -I../include -o test_thread_safety_gcc.exe ../tests/test_thread_safety.cpp -pthread > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] GCC compile error"
@@ -162,7 +164,7 @@ echo ""
 # Warning gate: this file must stay clean under -Wall -Wextra -Werror.
 # No -O2 here: GCC -O2 inlining analysis emits unrelated use-after-free
 # false positives.
-echo "[6/7] dispose semantics (GCC, -Werror gate)..."
+echo "[6/8] dispose semantics (GCC, -Werror gate)..."
 g++ -std=c++11 -Wall -Wextra -Werror -I../include -o test_dispose_semantics_gcc.exe ../tests/test_dispose_semantics.cpp > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] GCC compile error (warning gate)"
@@ -190,7 +192,7 @@ echo ""
 # under /std:c++03, so GCC is the only toolchain that exercises the real
 # C++98 branch here. Only the move tests compile to stubs in this mode;
 # the cast tests run for real.
-echo "[7/7] C++98 mode check (GCC)..."
+echo "[8/8] C++98 mode check (GCC)..."
 g++ -std=c++98 -Wall -O2 -I../include -o test_comprehensive_cxx98.exe ../tests/test_comprehensive.cpp > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] Compile error"
@@ -205,6 +207,72 @@ else
         echo "  [PASS] $T_CXX98/$T_CXX98 (C++98 mode)"
         PASS=$((PASS+1))
     fi
+fi
+
+# --------------------------------------------
+# Weak Semantics + Compile-Fail Checks
+# --------------------------------------------
+echo ""
+echo "=== Weak Semantics + Compile-Fail ==="
+echo ""
+
+# Every compile_fail case keeps its offending statement on line 11; the
+# compiler error must be anchored there, so an unrelated failure (bad
+# include, syntax error) cannot pass for the intended rejection.
+# cf_verdict NAME HEADER: PASS only when the last g++ failed and its output
+# mentions line 11 (the template error itself is reported inside the header,
+# with the case file's line 11 as "required from here").
+cf_verdict() {
+    if grep -q ":11:" "$ERRTMP" 2> /dev/null; then
+        echo "  [PASS] GCC / $1 / $2 - rejected"
+        CF_PASS=$((CF_PASS+1))
+    elif [ $CF_RC -ne 0 ]; then
+        echo "  [FAILED] GCC / $1 / $2 - rejected for the wrong reason:"
+        show_err
+        CF_FAIL=$((CF_FAIL+1))
+    else
+        echo "  [FAILED] GCC / $1 / $2 - still compiles"
+        CF_FAIL=$((CF_FAIL+1))
+    fi
+}
+
+echo "[8/8] weak semantics + compile-fail checks (GCC)..."
+WS_FAIL=0
+CF_PASS=0
+CF_FAIL=0
+
+for HEADER in smart_ptr.h smart_ptr_mt.h; do
+    if [ "$HEADER" = "smart_ptr_mt.h" ]; then
+        EXTRA="-DSMART_PTR_TEST_MT=1"
+    else
+        EXTRA=""
+    fi
+    g++ -std=c++11 -Wall -O2 -I../include $EXTRA -o test_weak_semantics_gcc.exe ../tests/test_weak_semantics.cpp > /dev/null 2> "$ERRTMP"
+    if [ $? -ne 0 ]; then
+        echo "  [FAILED] Compile error - GCC / test_weak_semantics / $HEADER"
+        show_err
+        WS_FAIL=$((WS_FAIL+1))
+    else
+        "$PWD/test_weak_semantics_gcc.exe" > /dev/null 2>&1
+        if [ $? -ne 0 ]; then
+            echo "  [FAILED] Tests failed - GCC / test_weak_semantics / $HEADER"
+            WS_FAIL=$((WS_FAIL+1))
+        else
+            echo "  [PASS] GCC / test_weak_semantics / $HEADER - $T_WEAK/$T_WEAK"
+        fi
+    fi
+    for CASE in cf_weak_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign; do
+        g++ -std=c++11 -Wall -O2 -c -I../include $EXTRA -o _cf_gcc.o ../tests/compile_fail/$CASE.cpp > "$ERRTMP" 2>&1
+        CF_RC=$?
+        cf_verdict "$CASE" "$HEADER"
+    done
+done
+rm -f _cf_gcc.o
+
+if [ $WS_FAIL -eq 0 ] && [ $CF_FAIL -eq 0 ]; then
+    PASS=$((PASS+1))
+else
+    FAIL=$((FAIL+1))
 fi
 
 # --------------------------------------------
@@ -235,11 +303,13 @@ if [ $FAIL -eq 0 ]; then
     echo "  thread safety:       $T_TS tests (GCC)"
     echo "  dispose semantics:   $T_DISPOSE tests (GCC, -Werror gate)"
     echo "  C++98 mode (ST):    $T_CXX98 tests (GCC)"
+    echo "  weak semantics:      $T_WEAK tests x2 headers (GCC)"
+    echo "  compile-fail:       $((T_CF*2)) checks rejected as intended (GCC)"
     echo ""
     if [ $ON_WINDOWS -eq 1 ]; then
-        echo "  Total: $((T_ST+T_MT+T_COM+T_RACE+T_TS+T_DISPOSE+T_CXX98)) tests across $TOTAL_SUITES suites"
+        echo "  Total: $((T_ST+T_MT+T_COM+T_RACE+T_TS+T_DISPOSE+T_CXX98+T_WEAK*2)) tests + $((T_CF*2)) compile-fail checks across $TOTAL_SUITES suites"
     else
-        echo "  Total: $((T_ST+T_MT+T_RACE+T_TS+T_DISPOSE+T_CXX98)) tests across $((TOTAL_SUITES-1)) suites (1 skipped)"
+        echo "  Total: $((T_ST+T_MT+T_RACE+T_TS+T_DISPOSE+T_CXX98+T_WEAK*2)) tests + $((T_CF*2)) compile-fail checks across $((TOTAL_SUITES-1)) suites (1 skipped)"
     fi
     echo "============================================"
     exit 0

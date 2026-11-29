@@ -126,6 +126,8 @@ if "!TIER!"=="cpp98" (
     call :msvc_test com     "..\tests\test_com.cpp"              "com_!LABEL!.exe"    "!COMFLAGS!"
     call :msvc_test ts      "..\tests\test_thread_safety.cpp"    "ts_!LABEL!.exe"     "!BASE!"
     call :msvc_test sp      "..\tests\test_smart_ptr.cpp"        "sp_!LABEL!.exe"     "!BASE!"
+    call :msvc_test weak_st "..\tests\test_weak_semantics.cpp"    "weak_st_!LABEL!.exe" "!BASE!"
+    call :msvc_test weak_mt "..\tests\test_weak_semantics.cpp"    "weak_mt_!LABEL!.exe" "!BASE! -DSMART_PTR_TEST_MT=1"
     call :msvc_test dispose "..\tests\test_dispose_semantics.cpp" "dispose_!LABEL!.exe" "!BASE!"
 )
 endlocal & set "PASS=%PASS%" & set "FAIL=%FAIL%" & set "SKIP=%SKIP%"
@@ -154,6 +156,8 @@ if "!TIER!"=="full" (
     call :gnu_test race    "..\tests\test_race_condition.cpp"   "race_!LABEL!.exe"   "!GBASE! -pthread"
     call :gnu_test ts      "..\tests\test_thread_safety.cpp"    "ts_!LABEL!.exe"     "!GBASE! -pthread"
     call :gnu_test sp      "..\tests\test_smart_ptr.cpp"        "sp_!LABEL!.exe"     "!GBASE!"
+    call :gnu_test weak_st "..\tests\test_weak_semantics.cpp"    "weak_st_!LABEL!.exe" "!GBASE!"
+    call :gnu_test weak_mt "..\tests\test_weak_semantics.cpp"    "weak_mt_!LABEL!.exe" "!GBASE! -DSMART_PTR_TEST_MT=1"
     call :gnu_test com     "..\tests\test_com.cpp"              "com_!LABEL!.exe"    "-Wall -O2 -DUNICODE -D_UNICODE"
 )
 goto :eof
