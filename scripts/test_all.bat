@@ -37,8 +37,6 @@ set /a T_CATCH=39
 set /a T_DISPOSE=7
 set /a T_CXX98=17
 set /a T_WEAK=21
-REM Compile-fail cases x headers, per compiler (see ..\tests\compile_fail)
-set /a T_CF=8
 
 :: --------------------------------------------
 :: MSVC Tests
@@ -385,18 +383,23 @@ REM compiler error must be anchored there, so an unrelated failure (bad
 REM include, syntax error) cannot pass for the intended rejection.
 set "CF_MSVC_ANCHOR=(11):"
 set "CF_GCC_ANCHOR=:11:"
-set /a CF_ALL=T_CF*2
+set /a WS_FAIL=0
 
 call :ws_build "" smart_ptr.h
 call :ws_build "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
 
+REM The case list is the directory itself: one check per case, header and
+REM compiler, so adding a cf_*.cpp file needs no edit here.
 set /a CF_PASS=0
 set /a CF_FAIL=0
-for %%S in (cf_weak_reset_raw cf_weak_base_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign) do (
-    call :cf_build %%S "" smart_ptr.h
-    call :cf_build %%S "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
+set /a T_CF=0
+for %%F in (..\tests\compile_fail\cf_*.cpp) do (
+    set /a T_CF+=1
+    call :cf_build %%~nF "" smart_ptr.h
+    call :cf_build %%~nF "-DSMART_PTR_TEST_MT=1" smart_ptr_mt.h
 )
 del _cf.tmp 2>nul
+set /a CF_ALL=T_CF*4
 
 if not !WS_FAIL! equ 0 goto :ws_failed
 if not !CF_FAIL! equ 0 goto :ws_failed
@@ -431,7 +434,7 @@ if !FAIL! equ 0 (
     echo   dispose semantics: !T_DISPOSE! tests x2 (MSVC + GCC^)
     echo   C++98 mode (ST^):  !T_CXX98! tests (GCC^)
     echo   weak semantics:    !T_WEAK! tests x2 headers (MSVC + GCC^)
-    echo   compile-fail:     !T_CF! checks per compiler (MSVC + GCC^)
+    echo   compile-fail:     !CF_ALL! checks rejected as intended (MSVC + GCC^)
     echo.
     echo   Total: !TOTAL! tests + !CF_ALL! compile-fail checks across 11 suites
     echo ============================================
@@ -443,7 +446,7 @@ if !FAIL! equ 0 (
 REM ============================================================
 REM  ws_build subroutine -- args: EXTRA_DEFINE HEADER
 REM  Builds and runs test_weak_semantics with MSVC and GCC for one
-REM  header; a define failure is counted once per compiler.
+REM  header; a failure is counted once per compiler.
 REM ============================================================
 :ws_build
 set "WS_EXTRA=%~1"
@@ -466,21 +469,19 @@ set /a WS_FAIL+=1
 
 :ws_gcc
 g++ -std=c++11 -Wall -O2 -I../include %WS_EXTRA% -o test_weak_semantics_gcc.exe ../tests/test_weak_semantics.cpp >nul 2>_err.tmp
-if errorlevel 1 goto :ws_gcc_compile
+if errorlevel 1 (
+    echo   [FAILED] Compile error - GCC / test_weak_semantics / %~2
+    type _err.tmp 2>nul
+    set /a WS_FAIL+=1
+    exit /b 0
+)
 "%CD%\test_weak_semantics_gcc.exe" >nul 2>&1
-if errorlevel 1 goto :ws_gcc_run
+if errorlevel 1 (
+    echo   [FAILED] Tests failed - GCC / test_weak_semantics / %~2
+    set /a WS_FAIL+=1
+    exit /b 0
+)
 echo   [PASS] GCC / test_weak_semantics / %~2 - !T_WEAK!/!T_WEAK!
-exit /b 0
-
-:ws_gcc_compile
-echo   [FAILED] Compile error - GCC / test_weak_semantics / %~2
-type _err.tmp 2>nul
-set /a WS_FAIL+=1
-exit /b 0
-
-:ws_gcc_run
-echo   [FAILED] Tests failed - GCC / test_weak_semantics / %~2
-set /a WS_FAIL+=1
 exit /b 0
 
 
@@ -491,11 +492,9 @@ REM ============================================================
 :cf_build
 set "CF_EXTRA=%~2"
 cl -nologo -W4 -EHsc -utf-8 -O2 -c %CF_EXTRA% -I..\include -Fo_cf_msvc.obj ..\tests\compile_fail\%~1.cpp >_cf.tmp 2>&1
-set /a CF_RC=!errorlevel!
-call :cf_verdict !CF_RC! MSVC %~1 %~3 "!CF_MSVC_ANCHOR!"
+call :cf_verdict !errorlevel! MSVC %~1 %~3 "!CF_MSVC_ANCHOR!"
 g++ -std=c++11 -Wall -O2 -c %CF_EXTRA% -I../include -o _cf_gcc.o ../tests/compile_fail/%~1.cpp >_cf.tmp 2>&1
-set /a CF_RC=!errorlevel!
-call :cf_verdict !CF_RC! GCC %~1 %~3 "!CF_GCC_ANCHOR!"
+call :cf_verdict !errorlevel! GCC %~1 %~3 "!CF_GCC_ANCHOR!"
 exit /b 0
 
 REM ============================================================
@@ -504,18 +503,20 @@ REM  PASS only when the compile failed AND the error sits on the
 REM  anchored line; anything else is reported with its real output.
 REM ============================================================
 :cf_verdict
-if not "%~1"=="0" (
-    findstr /c:"%~5" _cf.tmp >nul 2>&1
-    if not errorlevel 1 (
-        echo   [PASS] %~2 / %~3 / %~4 - rejected
-        set /a CF_PASS+=1
-    ) else (
-        echo   [FAILED] %~2 / %~3 / %~4 - rejected for the wrong reason:
-        type _cf.tmp
-        set /a CF_FAIL+=1
-    )
-) else (
-    echo   [FAILED] %~2 / %~3 / %~4 - still compiles
-    set /a CF_FAIL+=1
-)
+if "%~1"=="0" goto :cf_compiles
+findstr /c:"%~5" _cf.tmp >nul 2>&1
+if errorlevel 1 goto :cf_wrong
+echo   [PASS] %~2 / %~3 / %~4 - rejected
+set /a CF_PASS+=1
+exit /b 0
+
+:cf_wrong
+echo   [FAILED] %~2 / %~3 / %~4 - rejected for the wrong reason:
+type _cf.tmp
+set /a CF_FAIL+=1
+exit /b 0
+
+:cf_compiles
+echo   [FAILED] %~2 / %~3 / %~4 - still compiles
+set /a CF_FAIL+=1
 exit /b 0

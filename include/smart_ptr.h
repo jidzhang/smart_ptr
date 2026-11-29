@@ -20,6 +20,14 @@
 	#define SMART_PTR_NOEXCEPT noexcept
 	#define SMART_PTR_EXPLICIT_BOOL explicit operator bool
 	#define SMART_PTR_SUPPORT_MOVE 1
+	// Compile-time check for base_ptr: stealing a counter in a move is only
+	// sound between bases of the same reference kind (a strong base would
+	// later dec_ref a count it never incremented, a weak base would drop a
+	// strong ref for good). The copy path converts the kind in acquire();
+	// a move must refuse it at compile time.
+	#define SMART_PTR_SAME_REF_KIND(b) \
+		typedef char same_kind[(b == is_strong) ? 1 : -1]; \
+		(void)sizeof(same_kind);
 	#include <utility>
 #else
 	#define SMART_PTR_NULLPTR 0
@@ -199,13 +207,7 @@ namespace smart_ptr
 		template <class Q, bool b, typename mem_mgr2>
 		base_ptr(base_ptr<Q, b, mem_mgr2>&& rhs) SMART_PTR_NOEXCEPT : m_counter(0), m_ptr(0)
 		{
-			// Stealing the counter is only sound between bases of the same
-			// reference kind: a strong base would later dec_ref a count it
-			// never inc_ref'd, a weak base would drop a strong ref for good.
-			// The copy path converts the kind in acquire(); a move must
-			// refuse it at compile time.
-			typedef char same_kind[(b == is_strong) ? 1 : -1];
-			(void)sizeof(same_kind);
+			SMART_PTR_SAME_REF_KIND(b);
 			m_counter = rhs.m_counter;
 			m_ptr = rhs.m_ptr;
 			rhs.m_counter = 0;
@@ -222,20 +224,20 @@ namespace smart_ptr
 
 #if __cplusplus >= 201103L || _MSC_VER >= 1900
 		// C++11: explicit bool conversion for conditional statements
-		SMART_PTR_EXPLICIT_BOOL() const SMART_PTR_NOEXCEPT { return m_ptr != 0; }
+		SMART_PTR_EXPLICIT_BOOL() const SMART_PTR_NOEXCEPT { return alive(); }
 #else
 		// C++03: safe bool idiom to support if(sp) without allowing int x = sp;
 		typedef T* (base_ptr::*unspecified_bool_type)() const;
 		operator unspecified_bool_type() const SMART_PTR_NOEXCEPT
 		{
-			return m_ptr ? &base_ptr::get : 0;
+			return alive() ? &base_ptr::get : 0;
 		}
 #endif
 
 		// Negation operator: if (!sp) { ... }
 		bool operator!() const SMART_PTR_NOEXCEPT
 		{
-			return !m_ptr;
+			return !alive();
 		}
 
 #if defined(WIN32) || defined(_WIN32)
@@ -323,9 +325,7 @@ namespace smart_ptr
 		template <class Q, bool b, typename mem_mgr2>
 		base_ptr& operator=(base_ptr<Q, b, mem_mgr2>&& rhs) SMART_PTR_NOEXCEPT
 		{
-			// Same-kind restriction as the move constructor: see there.
-			typedef char same_kind[(b == is_strong) ? 1 : -1];
-			(void)sizeof(same_kind);
+			SMART_PTR_SAME_REF_KIND(b);
 			if ((void*)this != (void*)&rhs)
 			{
 				release();
@@ -342,32 +342,45 @@ namespace smart_ptr
 		ref_count* m_counter;
 		T* m_ptr;
 
-		// Allocate the control block before ownership of the pointer is
-		// stored: if new throws, m_ptr is still 0 and no partially
-		// constructed object will delete p. p itself is not leaked either:
-		// like std::shared_ptr's constructor, the would-be owner disposes
-		// of it before rethrowing.
+		// A strong reference is live while it points at an object; a weak
+		// one, while the object is still alive (after it dies, other
+		// weak_ptrs keep the stale m_ptr).
+		bool alive() const SMART_PTR_NOEXCEPT
+		{
+			return is_strong ? (m_ptr != 0) : (m_counter != 0 && !m_counter->expired());
+		}
+
+		// Allocate the control block. If allocation throws, the would-be
+		// owner disposes of the pointer before rethrowing (std::shared_ptr
+		// does the same), so adopting a raw pointer never leaks it.
+		static ref_count* make_counter(const void* managed, typename ref_count::DisposeFn dispose)
+		{
+			try
+			{
+				return new ref_count(managed, dispose);
+			}
+			catch (...)
+			{
+				dispose(managed);
+				throw;
+			}
+		}
+
+		// The control block is allocated before ownership is stored: if new
+		// throws, m_ptr is still 0 and no partially constructed object will
+		// delete p.
 		void init_owned(const void* managed, typename ref_count::DisposeFn dispose)
 		{
 			if (is_strong)
 			{
-				try
-				{
-					m_counter = new ref_count(managed, dispose);
-				}
-				catch (...)
-				{
-					dispose(managed);
-					throw;
-				}
+				m_counter = make_counter(managed, dispose);
 			}
 		}
 
 		// reset() body shared by both public overloads. The fresh counter
 		// is built before release() so a throwing allocation leaves *this
-		// untouched (p is disposed first, as in init_owned), and it is
-		// attached directly (no temporary holder) so the
-		// newborn count never churns through an inc/dec pair - two
+		// untouched, and it is attached directly (no temporary holder) so
+		// the newborn count never churns through an inc/dec pair - two
 		// interlocked round-trips in the MT header. The m_ptr store
 		// performs the same implicit Q* -> T* conversion as the
 		// constructor above, so downcasts and void* are rejected at
@@ -377,16 +390,7 @@ namespace smart_ptr
 		{
 			if (is_strong && p != 0)
 			{
-				ref_count* fresh;
-				try
-				{
-					fresh = new ref_count(p, dispose);
-				}
-				catch (...)
-				{
-					dispose(p);
-					throw;
-				}
+				ref_count* fresh = make_counter(p, dispose);
 				release();
 				m_counter = fresh;
 				m_ptr = p;
@@ -974,24 +978,6 @@ namespace smart_ptr
 			baseClass::reset(rhs);
 		}
 
-		// Truth and negation mean "the object is still alive", not
-		// "m_ptr is non-null": after the object dies, other weak_ptrs keep
-		// the stale m_ptr, so the inherited tests would report true for an
-		// expired reference. This also matches operator==(weak_ptr, 0).
-#if __cplusplus >= 201103L || _MSC_VER >= 1900
-		SMART_PTR_EXPLICIT_BOOL() const SMART_PTR_NOEXCEPT { return !expired(); }
-#else
-		typedef T* (weak_ptr::*unspecified_bool_type)() const;
-		operator unspecified_bool_type() const SMART_PTR_NOEXCEPT
-		{
-			return expired() ? 0 : &weak_ptr::get;
-		}
-#endif
-		bool operator!() const SMART_PTR_NOEXCEPT
-		{
-			return expired();
-		}
-
 		// return true if resource no longer exists
 		bool expired() const
 		{
@@ -1043,50 +1029,50 @@ namespace smart_ptr
 	template <class T, typename mem_mgr>
 	bool operator==(const weak_ptr<T, mem_mgr>& lhs, int /*null*/)
 	{
-		return lhs.lock().get() == SMART_PTR_NULLPTR;
+		return !lhs;
 	}
 
 	template <class T, typename mem_mgr>
 	bool operator==(int /*null*/, const weak_ptr<T, mem_mgr>& rhs)
 	{
-		return rhs.lock().get() == SMART_PTR_NULLPTR;
+		return !rhs;
 	}
 
 	template <class T, typename mem_mgr>
 	bool operator!=(const weak_ptr<T, mem_mgr>& lhs, int /*null*/)
 	{
-		return lhs.lock().get() != SMART_PTR_NULLPTR;
+		return !!lhs;
 	}
 
 	template <class T, typename mem_mgr>
 	bool operator!=(int /*null*/, const weak_ptr<T, mem_mgr>& rhs)
 	{
-		return rhs.lock().get() != SMART_PTR_NULLPTR;
+		return !!rhs;
 	}
 
 #if SMART_PTR_SUPPORT_MOVE
 	template <class T, typename mem_mgr>
 	bool operator==(const weak_ptr<T, mem_mgr>& lhs, std::nullptr_t) SMART_PTR_NOEXCEPT
 	{
-		return lhs.lock().get() == nullptr;
+		return !lhs;
 	}
 
 	template <class T, typename mem_mgr>
 	bool operator==(std::nullptr_t, const weak_ptr<T, mem_mgr>& rhs) SMART_PTR_NOEXCEPT
 	{
-		return nullptr == rhs.lock().get();
+		return !rhs;
 	}
 
 	template <class T, typename mem_mgr>
 	bool operator!=(const weak_ptr<T, mem_mgr>& lhs, std::nullptr_t) SMART_PTR_NOEXCEPT
 	{
-		return lhs.lock().get() != nullptr;
+		return !!lhs;
 	}
 
 	template <class T, typename mem_mgr>
 	bool operator!=(std::nullptr_t, const weak_ptr<T, mem_mgr>& rhs) SMART_PTR_NOEXCEPT
 	{
-		return nullptr != rhs.lock().get();
+		return !!rhs;
 	}
 #endif
 

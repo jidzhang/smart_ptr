@@ -21,7 +21,6 @@ T_TS=8
 T_DISPOSE=7
 T_CXX98=17
 T_WEAK=21
-T_CF=4
 
 # Print the captured compiler output indented, so failures show the real cause
 show_err() {
@@ -192,7 +191,7 @@ echo ""
 # under /std:c++03, so GCC is the only toolchain that exercises the real
 # C++98 branch here. Only the move tests compile to stubs in this mode;
 # the cast tests run for real.
-echo "[8/8] C++98 mode check (GCC)..."
+echo "[7/8] C++98 mode check (GCC)..."
 g++ -std=c++98 -Wall -O2 -I../include -o test_comprehensive_cxx98.exe ../tests/test_comprehensive.cpp > /dev/null 2> "$ERRTMP"
 if [ $? -ne 0 ]; then
     echo "  [FAILED] Compile error"
@@ -261,13 +260,17 @@ for HEADER in smart_ptr.h smart_ptr_mt.h; do
             echo "  [PASS] GCC / test_weak_semantics / $HEADER - $T_WEAK/$T_WEAK"
         fi
     fi
-    for CASE in cf_weak_reset_raw cf_weak_base_reset_raw cf_cross_kind_move_ctor cf_cross_kind_move_assign; do
+    # The case list is the directory itself: adding a cf_*.cpp file needs no edit here.
+    for SRC in ../tests/compile_fail/cf_*.cpp; do
+        CASE=$(basename "$SRC" .cpp)
         g++ -std=c++11 -Wall -O2 -c -I../include $EXTRA -o _cf_gcc.o ../tests/compile_fail/$CASE.cpp > "$ERRTMP" 2>&1
         CF_RC=$?
         cf_verdict "$CASE" "$HEADER"
     done
 done
 rm -f _cf_gcc.o
+# one check per case file and header
+T_CF=$(ls ../tests/compile_fail/cf_*.cpp | wc -l)
 
 if [ $WS_FAIL -eq 0 ] && [ $CF_FAIL -eq 0 ]; then
     PASS=$((PASS+1))
